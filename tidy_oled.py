@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.1.1"
+VERSION = "2.1.2"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1446,8 +1446,8 @@ def kbd_loop():
                     EV["term"] = "toggle"; continue
                 if ev.value == 1 and ctrl and alt and ev.code in (E.KEY_M, E.KEY_N) and JB["j"]:   # music: play/pause, next
                     (JB["j"].toggle if ev.code == E.KEY_M else JB["j"].next)(); continue
-                if GAME["r"] is not None and ev.code in (E.KEY_F5, E.KEY_F6, E.KEY_F7) and JB["j"]:  # music in a game
-                    if ev.value == 1: {E.KEY_F5: JB["j"].prev, E.KEY_F6: JB["j"].toggle, E.KEY_F7: JB["j"].next}[ev.code]()
+                if GAME["r"] is not None and ev.code in (E.KEY_F6, E.KEY_F7) and JB["j"]:  # music in a game: F6 play/pause, F7 next
+                    if ev.value == 1: (JB["j"].toggle if ev.code == E.KEY_F6 else JB["j"].next)()
                     continue
                 if ev.value == 1 and ev.code == E.KEY_CAPSLOCK:
                     caps = not caps; continue

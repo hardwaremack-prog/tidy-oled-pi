@@ -146,7 +146,7 @@
       <input type="file" id="mfile" accept=".mid,.midi,.kar,.rmi,audio/midi,audio/x-midi" multiple class="hide">
       <div class="mnow"><span id="mname">Nothing playing</span><small id="mtime"></small></div>
       <div class="row">
-        <button id="m-prev" title="Previous song (F5 in a game)">&#9198;</button>
+        <button id="m-prev" title="Previous song">&#9198;</button>
         <button id="m-play" title="Play / pause (F6 in a game, Ctrl+Alt+M anywhere)" style="flex:2">&#9654; Play</button>
         <button id="m-next" title="Next song (F7 in a game, Ctrl+Alt+N anywhere)">&#9197;</button>
         <button id="m-stop" title="Stop">&#9632;</button>
@@ -442,7 +442,7 @@ function drawMidi(m) {
   const h = $('mhint');
   if (Date.now() < upUntil) { h.innerHTML = upMsg; h.classList.toggle('bad', upMsg.includes('class="bad"')); }
   else if (m.err) { h.textContent = m.err; h.classList.add('bad'); }
-  else { h.innerHTML = 'Plays on the Pi\u2019s sound (HDMI or Bluetooth headphones) and goes on to the next song by itself.<br>In a game: Fn+5 back, Fn+6 play / pause, Fn+7 next &middot; anywhere: Ctrl+Alt+M play / pause, Ctrl+Alt+N next &middot; songs live in ' + esc(m.folder); h.classList.remove('bad'); }
+  else { h.innerHTML = 'Plays on the Pi\u2019s sound (HDMI or Bluetooth headphones) and goes on to the next song by itself.<br>In a game: F6 (Fn+6) play / pause, F7 (Fn+7) next &middot; anywhere: Ctrl+Alt+M play / pause, Ctrl+Alt+N next &middot; songs live in ' + esc(m.folder); h.classList.remove('bad'); }
 }
 async function upload(list) {
   const fs = [...list].filter(f => /\.(mid|midi|kar|rmi)$/i.test(f.name));

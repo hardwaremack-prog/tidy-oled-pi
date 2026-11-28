@@ -113,7 +113,7 @@ The remote has a **Music while you play** box. Drag MIDI files (`.mid`, `.midi`,
 
 - **Play / Pause, back, next, Stop, Shuffle** and **Volume** are in the box. Click a song in the list to play it, and **x** removes it.
 - It plays through the Pi's own sound with FluidSynth and a General MIDI sound font, so it keeps playing with the remote closed. Sound goes to the HDMI screen's speakers or to Bluetooth headphones paired with F4.
-- **In a game:** **Fn+5** back, **Fn+6** play / pause, **Fn+7** next song. **Anywhere:** **Ctrl+Alt+M** play / pause, **Ctrl+Alt+N** next song.
+- **In a game:** **F6** (Fn+6) play / pause, **F7** (Fn+7) next song. **Anywhere:** **Ctrl+Alt+M** play / pause, **Ctrl+Alt+N** next song.
 - The song name shows on the OLED's **Now playing** page.
 - The songs are kept in `~/Music/MIDI`, so you can copy files in there too. You can change the folder and sound font under `[midi]` in `/etc/tidy-oled.ini`.
 
