@@ -17,6 +17,10 @@ The little 128×64 OLED that TidyOS and The Shelf use on the ESP32 boards, now o
 
 ## Wiring (the header on the back of the Pi 400)
 
+![Wiring](docs/wiring.svg)
+
+Go by the labels printed on your screen, not the order in the drawing: some screens swap VCC and GND. Find pin 1 with `pinout` (or a meter: pin 1 reads 3.3V against pin 6) before plugging in, because the Pi 400 header looks flipped compared to a regular Pi.
+
 | Screen | Pi pin | What it is |
 |---|---|---|
 | VCC | **1** | 3.3V (*not* 5V, because the screen's pull-ups would put 5V on the Pi's data pins) |
