@@ -47,6 +47,20 @@ sudo reboot          # only the first time (it turns on I2C at 400 kHz)
 
 It starts by itself at every boot. To check that the screen is seen, run `i2cdetect -y 1`; it should show `3c`.
 
+## Apps menu (Ctrl+Alt+A)
+
+![Apps menu](docs/apps.png)
+
+**Ctrl+Alt+A** opens the **APPS** menu on the screen (the remote's **Apps** button does too). It has five folders:
+
+- **Games:** all the games, with your best scores.
+- **Utilities:** Doodle, Terminal, Bluetooth, Stopwatch, Screen off, and Back to the pages.
+- **MP3:** the MP3s in your Music folder, including its sub-folders. Pick one to play it, and it goes on to the next when it ends. Pause and Stop sit at the top while one plays, a note marks the song that's playing, and it shows on the Now Playing page too.
+- **MIDI:** the songs in the MIDI player. Pick one to play it.
+- **Pictures:** your Doodle drawings, newest first. Open one to see it full screen, use left/right for the others, and press **E** (or Space) to open it in Doodle and keep drawing.
+
+W/S or the arrows pick, Space or Enter opens, and Esc goes back up a folder (Esc at the top closes the menu). The mouse works too: point and click, and right-click goes back. **Ctrl+Alt+G** still goes straight to the Games folder.
+
 ## Pi keyboard shortcuts
 
 These work straight after installing, from any window: **F4** Bluetooth, **F8** hold / pause, **F9** next page, **Ctrl+Alt+G** games, **Ctrl+Alt+O** terminal, **Ctrl+Alt+M** music play / pause, **Ctrl+Alt+N** next song. On the Pi 400 and 500 keyboards the F keys are on the number row, so hold **Fn** (F4 = Fn+4). While nothing is open, Tidy OLED only watches for these keys and other typing goes through untouched. While a game, the terminal or Bluetooth is open, the keyboard goes to it until you close it. To turn all of them off, use the **Pi keyboard** switch in the remote.

@@ -465,10 +465,56 @@ BY_NAME = {c.name: c for c in GAMES}
 
 # ====================================================================== menu, pause, game over
 class Runner:
-    def __init__(self, keys, state_path):
-        self.keys = keys; self.path = state_path
+    def __init__(self, keys, state_path, apps=None):
+        self.keys = keys; self.path = state_path; self.apps = apps
         self.state = "menu"; self.sel = 0; self.game = None; self.t = 0.0; self.new_best = False
         self.best = self.load().get("best", {})
+        self.stack = []; self.items = []; self.items_t = -9.0
+        self.open("games")
+
+    # ---- the folders (Ctrl+Alt+A: APPS > Games, Utilities, MP3, MIDI, Pictures)
+    def root(self):
+        if self.apps: return self.apps.root()
+        return [{"label": c.title, "kind": "game", "name": c.name} for c in GAMES]
+
+    def games_items(self):
+        if self.apps: return self.apps.games()
+        return self.root()
+
+    def open(self, where="apps"):
+        """Show the menu: at the top (apps) or in the Games folder (games / menu)."""
+        self.stack = [["APPS" if self.apps else "GAMES", self.root, 0]]
+        if self.apps and where in ("games", "menu"): self.stack.append(["GAMES", self.games_items, 0])
+        self.state = "menu"; self.refresh()
+
+    def refresh(self):
+        try: self.items = self.stack[-1][1]()
+        except Exception as e: self.items = [{"label": "(couldn't open: %s)" % e.__class__.__name__, "kind": "note"}]
+        self.items_t = self.t
+        self.stack[-1][2] = max(0, min(len(self.items) - 1, self.stack[-1][2]))
+
+    @property
+    def msel(self): return self.stack[-1][2]
+
+    @msel.setter
+    def msel(self, v): self.stack[-1][2] = v
+
+    def activate(self, it):
+        k = it["kind"]
+        if k == "folder":
+            self.stack.append([it["label"].upper(), it["open"], 0]); self.refresh()
+        elif k == "game":
+            self.start(it["name"])
+        elif k in ("action", "file"):
+            if it["do"]() == "exit": return "exit"
+            self.refresh()
+        elif k == "picture":
+            from apps import PictureView
+            self.game = PictureView(it["files"], it["i"], self.edit_picture); self.state = "play"; self.keys.clear()
+        return None
+
+    def edit_picture(self, px):                        # a saved drawing back into Doodle, to carry on with it
+        self.start("doodle"); self.game.snap(); self.game.px = bytearray(px); self.game.say("Opened in Doodle")
 
     def load(self):
         try:
@@ -490,6 +536,9 @@ class Runner:
         cls = BY_NAME.get(name)
         if not cls: self.state = "menu"; return
         self.sel = GAMES.index(cls); self.state = "play"; self.keys.clear()
+        if self.apps and len(self.stack) == 1:         # (opened from the remote: Esc comes back to the right folder)
+            self.stack.append(["UTILITIES" if name == "doodle" else "GAMES",
+                               self.apps.utilities if name == "doodle" else self.games_items, 0]); self.refresh()
         if cls.name == "doodle":                       # Doodle keeps the drawing while the games stay open
             self.doodle = getattr(self, "doodle", None) or cls(); self.game = self.doodle
         else:
@@ -502,19 +551,24 @@ class Runner:
         m = self.keys.take_mouse()
         typed = self.keys.take_chars()
         if self.state == "menu":
-            top = self.menu_top()
-            if m["abs"] and 12 <= m["abs"][1] < 12 + 9 * 4:               # point at a game; click plays it
-                self.sel = min(len(GAMES) - 1, top + int((m["abs"][1] - 12) // 9))
-            if m["rel"][1]:
+            if self.t - self.items_t > 2: self.refresh()   # (songs playing, new files)
+            n = len(self.items); top = self.menu_top()
+            if m["abs"] and 12 <= m["abs"][1] < 12 + 9 * 4 and n:            # point at one; click opens it
+                self.msel = min(n - 1, top + int((m["abs"][1] - 12) // 9))
+            if m["rel"][1] and n:
                 self.mwheel = getattr(self, "mwheel", 0.0) + m["rel"][1]
                 while abs(self.mwheel) >= 20:
-                    st = 1 if self.mwheel > 0 else -1; self.mwheel -= 20 * st; self.sel = (self.sel + st) % len(GAMES)
-            if m["clicks"]: presses = presses + ["fire"]
+                    st = 1 if self.mwheel > 0 else -1; self.mwheel -= 20 * st; self.msel = (self.msel + st) % n
+            if m["clicks"]: presses = presses + [("quit" if b == "R" else "fire") for b, _ in m["clicks"]]
             for a in presses:
-                if a == "up": self.sel = (self.sel - 1) % len(GAMES)
-                elif a == "down": self.sel = (self.sel + 1) % len(GAMES)
-                elif a in ("fire", "right"): self.start(GAMES[self.sel].name); return None
-                elif a in ("quit", "left"): return "exit"
+                if a == "up" and n: self.msel = (self.msel - 1) % n
+                elif a == "down" and n: self.msel = (self.msel + 1) % n
+                elif a in ("fire", "right") and n:
+                    if self.activate(self.items[self.msel]) == "exit": return "exit"
+                    return None
+                elif a in ("quit", "left"):
+                    if len(self.stack) == 1: return "exit"
+                    self.stack.pop(); self.refresh(); return None
         elif self.state == "play":
             if getattr(self.game, "pointer", False): m = self.pointer(m)
             if hasattr(self.game, "mouse"): presses = presses + self.game.mouse(m)
@@ -563,24 +617,36 @@ class Runner:
                 if ch == "X" and 0 <= x0 + x < 128 and 0 <= y0 + y < 64: g.buf[(y0 + y) * 128 + x0 + x] ^= 1
 
     def menu_top(self):                               # the menu shows 4 at a time and scrolls
-        return max(0, min(len(GAMES) - 4, self.sel - 1))
+        return max(0, min(len(self.items) - 4, self.msel - 1))
 
     def draw(self, g):
         g.clear(); g.color = 1
         if self.state == "menu":
-            g.set_font("f5x7"); g.centre(7, "GAMES %d/%d" % (self.sel + 1, len(GAMES))); g.hline(0, 10, 128)
-            g.set_font("f6x10")
+            n = len(self.items); sel = self.msel
+            g.set_font("f5x7")
+            title = " > ".join(t for t, _, _ in self.stack[-2:]) if len(self.stack) > 1 else self.stack[0][0]
+            g.text(1, 7, title); pos = "%d/%d" % (sel + 1, n) if n else ""; g.text(118 - g.width(pos), 7, pos)
+            g.hline(0, 10, 128)
             top = self.menu_top()
             if top > 0: g.triangle(122, 7, 126, 7, 124, 4)
-            if top + 4 < len(GAMES): g.triangle(122, 4, 126, 4, 124, 7)
-            for i, cls in enumerate(GAMES[top:top + 4], start=top):
+            if top + 4 < n: g.triangle(122, 4, 126, 4, 124, 7)
+            g.set_font("f6x10")
+            for i, it in enumerate(self.items[top:top + 4], start=top):
                 y = 21 + (i - top) * 9
-                b = str(self.best.get(cls.name, "")) if self.best.get(cls.name) else ""
-                if i == self.sel:
+                right = ""
+                if it["kind"] == "game" and self.best.get(it["name"]): right = str(self.best[it["name"]])
+                if i == sel and it["kind"] != "note":
                     g.box(0, y - 8, 128, 9); g.color = 0
-                g.text(4, y, cls.title); g.text(124 - g.width(b), y, b)
+                if it["kind"] == "note": g.set_font("f4x6"); g.fit(4, y - 1, it["label"]); g.set_font("f6x10")
+                else: g.fit(4 + (7 if it.get("playing") else 0), y, it["label"], 118 - g.width(right))
+                if it.get("playing"):                  # a music note: playing now
+                    g.disc(4, y - 2, 1); g.vline(5, y - 7, 6); g.px(6, y - 7); g.px(7, y - 6)
+                if it["kind"] == "folder": g.triangle(120, y - 7, 120, y - 1, 124, y - 4)
+                elif right: g.text(124 - g.width(right), y, right)
                 g.color = 1
-            g.set_font("f4x6"); g.centre(63, "W/S PICK  SPACE PLAY  ESC BACK")
+            if not n: g.set_font("f5x7"); g.centre(34, "(empty)")
+            g.set_font("f4x6")
+            g.centre(63, "W/S PICK  SPACE OPEN  ESC BACK" if len(self.stack) > 1 else "W/S PICK  SPACE OPEN  ESC CLOSE")
             return
         self.game.draw(g, self.best.get(self.game.name, 0))
         if self.state == "play": self.draw_pointer(g)

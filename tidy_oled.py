@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.2.1"
+VERSION = "2.3"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -39,6 +39,7 @@ sys.path.insert(0, HERE)
 import games as GAMES_MOD                             # Snake, Blocks, Bricks, Missile Command
 import sysview as SV                                  # the boot / shutdown screens and the terminal
 import btview as BTV                                  # Bluetooth on the screen (F4)
+import apps as APPS_MOD                               # the apps menu (Ctrl+Alt+A): Games, Utilities, MP3, MIDI, Pictures
 import midi as MIDI                                   # the MIDI jukebox (songs dropped into the remote)
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".config", "tidy-oled", "state.json")
 
@@ -60,6 +61,7 @@ CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "f
                "pages": {"skip": ""},
                "remote": {"port": "8099", "listen": "127.0.0.1"},
                "midi": {"folder": "~/Music/MIDI", "soundfont": ""},
+               "mp3": {"folder": "~/Music"},
                "update": {"repo": "https://github.com/hardwaremack-prog/tidy-oled-pi", "branch": "main"},
                "care": {"pixel_shift": "yes", "shift_minutes": "3", "dim_minutes": "5", "dim_contrast": "30",
                         "night": "dim", "night_start": "23:00", "night_end": "07:00"}})
@@ -541,6 +543,8 @@ def sys_loop():                                       # once a second: this Pi
                         song = os.path.basename(run(["playerctl", "metadata", "xesam:url"], 2))
                 if not song and JB["j"]:
                     song = JB["j"].now_name()                  # the MIDI jukebox
+                if not song and MP3["p"]:
+                    song = MP3["p"].now_name()                 # the MP3 player
                 S.song = song
             if n % 15 == 0:                           # new messages on The Shelf, if it runs here
                 try:
@@ -1357,6 +1361,8 @@ KEYS = GAMES_MOD.Keys()
 GAME = {"r": None}                                    # the games' runner while they're open
 KBD = {"on": False, "ok": None, "err": ""}            # the Pi's own keyboard for the games
 JB = {"j": None}                                      # the MIDI jukebox
+MP3 = {"p": None}                                     # the MP3 player (the apps menu's MP3 folder)
+APPS = {"a": None}
 
 
 def load_state():
@@ -1459,7 +1465,9 @@ def kbd_loop():
                 if ev.code in CTRL + ALT + SHIFT:
                     (mods.add if ev.value else mods.discard)(ev.code); continue
                 ctrl, alt, shift = bool(mods & set(CTRL)), bool(mods & set(ALT)), bool(mods & set(SHIFT))
-                if ev.value == 1 and ctrl and alt and ev.code == E.KEY_G:
+                if ev.value == 1 and ctrl and alt and ev.code == E.KEY_A:   # the apps menu
+                    EV["game"] = "apps"; continue
+                if ev.value == 1 and ctrl and alt and ev.code == E.KEY_G:   # straight to the games
                     EV["game"] = "menu"; continue
                 if ev.value == 1 and ctrl and alt and ev.code == E.KEY_O:
                     EV["term"] = "toggle"; continue
@@ -1756,6 +1764,14 @@ def main():
     threading.Thread(target=sys_loop, daemon=True).start()
     threading.Thread(target=net_loop, daemon=True).start()
     ctl = Carousel(); LIVE["ctl"] = ctl
+    try: MP3["p"] = APPS_MOD.Mp3Player(CFG["mp3"]["folder"])
+    except Exception as e: print("[tidy-oled] MP3 player can't start (%s)" % e, file=sys.stderr)
+
+    def hook(k, v):
+        def f(): EV[k] = v; return "exit"
+        return f
+    APPS["a"] = APPS_MOD.Apps({"term": hook("term", "1"), "bt": hook("bt", "1"), "stopwatch": hook("goto", P_SW),
+                               "sleep": hook("sleep", True), "jukebox": lambda: JB["j"]}, MP3["p"])
     KBD["on"] = bool(load_state().get("kbd", True))   # on unless it was switched off in the remote
     try:
         JB["j"] = MIDI.Jukebox(CFG["midi"]["folder"], CFG["midi"]["soundfont"], STATE_PATH)
@@ -1993,8 +2009,8 @@ def main():
             name = EV["game"]; EV["game"] = None
             if TERM["t"]: TERM["t"].close(); TERM["t"] = None
             if BT["b"]: BT["b"].close(); BT["b"] = None
-            if GAME["r"] is None: GAME["r"] = GAMES_MOD.Runner(KEYS, STATE_PATH)
-            if name == "menu": GAME["r"].state = "menu"
+            if GAME["r"] is None: GAME["r"] = GAMES_MOD.Runner(KEYS, STATE_PATH, apps=APPS["a"])
+            if name in ("menu", "apps", "games"): GAME["r"].open(name)
             else: GAME["r"].start(name)
             if asleep: power(True); asleep = False; off_by_hand = False
         if EV["gamequit"]:

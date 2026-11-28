@@ -194,6 +194,7 @@
     <div class="card" id="c-games">
       <div class="row" id="gamebtns"></div>
       <div class="row" style="margin-top:8px; align-items:center">
+        <button id="b-apps" style="flex:none" title="The apps menu on the little screen: Games, Utilities, MP3, MIDI, Pictures (Ctrl+Alt+A)">Apps</button>
         <button id="b-term" style="flex:none" title="A real terminal on the little screen">Terminal</button>
         <button id="b-bt" style="flex:none" title="Pair a Bluetooth mouse, keyboard or headphones (F4 on the Pi keyboard)">Bluetooth</button>
         <button id="b-kbd" style="flex:none" title="The Pi keyboard shortcuts (F4, F8, F9, Ctrl+Alt+G, Ctrl+Alt+O) and playing with the Pi keyboard and mouse">Pi keyboard: off</button>
@@ -320,7 +321,7 @@ async function pollState() {
     $('c-play').classList.toggle('hide', !playing);
     if (playing) {
       const gm = st.games.find(x => x.id === st.game);
-      $('gname').textContent = st.game === 'menu' ? 'the game menu' : (gm ? gm.title : st.game);
+      $('gname').textContent = st.game === 'menu' ? 'the apps menu' : st.game === 'picture' ? 'a picture' : (gm ? gm.title : st.game);
       $('b-gpause').textContent = st.game_state === 'paused' ? 'Resume' : 'Pause';
     }
     const dd = st.game === 'doodle' && st.game_state !== 'menu';
@@ -341,7 +342,7 @@ async function pollState() {
     $('b-kbd').classList.toggle('on', st.kbd);
     $('b-kbd').disabled = st.kbd_ok === false;
     const kh = $('kbdhint');
-    kh.textContent = st.kbd_ok === false ? st.kbd_err : (st.kbd && st.kbd_err) ? st.kbd_err : st.kbd ? 'F4 Bluetooth, F8 hold, F9 next, Ctrl+Alt+G games, Ctrl+Alt+O terminal' : 'off: the Pi keyboard shortcuts do nothing';
+    kh.textContent = st.kbd_ok === false ? st.kbd_err : (st.kbd && st.kbd_err) ? st.kbd_err : st.kbd ? 'Ctrl+Alt+A apps, F4 Bluetooth, F8 hold, F9 next, Ctrl+Alt+O terminal' : 'off: the Pi keyboard shortcuts do nothing';
     kh.classList.toggle('bad', st.kbd_ok === false || !!(st.kbd && st.kbd_err));
     if (st.midi) drawMidi(st.midi);
     $('c-midi').classList.toggle('hide', !st.midi);
@@ -416,6 +417,7 @@ addEventListener('paste', e => {
   e.preventDefault(); const t = (e.clipboardData || window.clipboardData).getData('text'); if (t) tkey(t, false, false);
 });
 document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => tkey(b.dataset.t, b.dataset.ctrl === '1', false));
+$('b-apps').onclick = () => { post('game', '&name=apps'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 $('b-term').onclick = () => { post('term', '&on=' + (st && st.term ? 0 : 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 $('b-tclose').onclick = () => post('term', '&on=0');
 // ---- Bluetooth
