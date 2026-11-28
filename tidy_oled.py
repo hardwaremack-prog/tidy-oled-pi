@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "1.5.1"
+VERSION = "1.6"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1286,6 +1286,53 @@ EV = {"next": False, "prev": False, "hold": False, "goto": None, "sw": False, "s
 TERM = {"t": None}                                    # the terminal on the screen, while it's open
 TOUCH = {"t": 0}                                      # the last time someone pressed something (remote or keyboard)
 CARE = {"dim": False, "night": False}                 # for the remote
+SET = {}                                              # the screen settings (settings file, then changes made in the remote)
+PREVIEW = {"level": None, "until": 0}                 # a brightness being tried out in the remote
+
+
+def hm(v):
+    try:
+        h, m = str(v).strip().split(":"); h, m = int(h), int(m)
+        return h * 60 + m if 0 <= h < 24 and 0 <= m < 60 else None
+    except ValueError:
+        return None
+
+
+def load_settings():
+    c = CFG["care"]
+    SET.update(contrast=max(0, min(255, int(CFG["screen"]["contrast"]))),
+               sleep_minutes=float(CFG["screen"]["sleep_minutes"] or 0),
+               dim_minutes=float(c["dim_minutes"] or 0), dim_contrast=max(0, min(255, int(c["dim_contrast"] or 30))),
+               night=c["night"].strip().lower(), night_start=c["night_start"].strip(), night_end=c["night_end"].strip(),
+               pixel_shift=c.getboolean("pixel_shift"), shift_minutes=max(1.0, float(c["shift_minutes"] or 3)))
+    for k, v in load_state().get("settings", {}).items():   # what was changed in the remote wins
+        if k in SET: SET[k] = v
+
+
+def change_setting(k, v):
+    """From the remote: checked, applied at once, and kept."""
+    try:
+        if k in ("contrast", "dim_contrast"): v = max(0, min(255, int(float(v))))
+        elif k in ("sleep_minutes", "dim_minutes"): v = max(0.0, min(1440.0, float(v)))
+        elif k == "night":
+            v = str(v).lower()
+            if v not in ("dim", "off", "no"): return False
+        elif k in ("night_start", "night_end"):
+            if hm(v) is None: return False
+            v = str(v).strip()
+        elif k == "pixel_shift": v = str(v).lower() in ("1", "true", "yes", "on")
+        else: return False
+    except ValueError:
+        return False
+    SET[k] = v
+    d = load_state(); d.setdefault("settings", {})[k] = v
+    try:
+        os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
+        with open(STATE_PATH, "w") as f: json.dump(d, f)
+    except OSError: pass
+    if k in ("contrast", "dim_contrast"):                   # show it on the screen for a moment
+        PREVIEW["level"] = v; PREVIEW["until"] = ms() + 2500
+    return True
 MODE = {"m": None}                                    # boot / ready / shutdown, for the remote
 KEYS = GAMES_MOD.Keys()
 GAME = {"r": None}                                    # the games' runner while they're open
@@ -1414,7 +1461,7 @@ def remote_state(local=True):
             "games": [{"id": c.name, "title": c.title} for c in GAMES_MOD.GAMES],
             "kbd": KBD["on"], "kbd_ok": KBD["ok"], "kbd_err": KBD["err"],
             "term": TERM["t"] is not None, "local": local, "mode": MODE["m"],
-            "dim": CARE["dim"], "night": CARE["night"],
+            "dim": CARE["dim"], "night": CARE["night"], "settings": SET,
             "page": PAGE_NAMES[ctl.page], "held": ctl.held, "spike": ctl.spike, "left": left, "len": ctl.page_len, "button": bool(ctl.button),
             "sw_run": ctl.sw_run, "sw_ms": ctl.sw_ms(), "n": LIVE["n"],
             "pages": [{"id": PAGE_NAMES[p], "title": PAGE_TITLES[PAGE_NAMES[p]], "ready": p == P_SW or ctl.ready(p),
@@ -1471,6 +1518,9 @@ def remote_server():
                 else: KEYS.up(k)
             elif c == "keysclear":
                 KEYS.clear()
+            elif c == "set":
+                if not change_setting((q.get("k") or [""])[0], (q.get("v") or [""])[0]):
+                    return self.send(400, '{"error":"that setting or value is not allowed"}')
             elif c in ("term", "tkey"):                # the terminal: only from this Pi itself, never over the network
                 if not self.local():
                     return self.send(403, '{"error":"the terminal only works on the Pi itself"}')
@@ -1557,22 +1607,12 @@ def main():
         elif ctl.sw_run: ctl.sw_acc += ms() - ctl.sw_start; ctl.sw_run = False
         else: ctl.sw_start = ms(); ctl.sw_run = True
 
-    sleep_ms = int(float(CFG["screen"]["sleep_minutes"] or 0) * 60000)
-    care = CFG["care"]
-    full = max(0, min(255, int(CFG["screen"]["contrast"])))
-    dim_ms = int(float(care["dim_minutes"] or 0) * 60000)
-    dim_level = max(0, min(255, int(care["dim_contrast"] or 30)))
-    night_kind = care["night"].strip().lower()           # dim / off / no
-    shift_on = care.getboolean("pixel_shift"); shift_ms = max(1, float(care["shift_minutes"] or 3)) * 60000
+    load_settings()
     SHIFTS = [(0, 0), (1, 0), (1, 1), (0, 1)]
 
-    def hm(v):
-        try: h, m = v.strip().split(":"); return int(h) * 60 + int(m)
-        except ValueError: return None
-    n_start, n_end = hm(care["night_start"]), hm(care["night_end"])
-
     def is_night():
-        if night_kind not in ("dim", "off") or n_start is None or n_end is None or not clock_ok(): return False
+        n_start, n_end = hm(SET["night_start"]), hm(SET["night_end"])
+        if SET["night"] not in ("dim", "off") or n_start is None or n_end is None or n_start == n_end or not clock_ok(): return False
         lt = time.localtime(); now_m = lt.tm_hour * 60 + lt.tm_min
         return (n_start <= now_m < n_end) if n_start < n_end else (now_m >= n_start or now_m < n_end)
     touch_seen = 0
@@ -1623,6 +1663,7 @@ def main():
             touch_seen = TOUCH["t"]; wake_at = max(wake_at, touch_seen)
             if asleep and not off_by_hand: power(True); asleep = False; last_frame = 0
         idle = t - wake_at
+        sleep_ms = SET["sleep_minutes"] * 60000; dim_ms = SET["dim_minutes"] * 60000; night_kind = SET["night"]
         night = is_night(); CARE["night"] = night
         nap = (sleep_ms and idle > sleep_ms) or (night and night_kind == "off" and idle > 60000)
         if nap and not asleep:
@@ -1635,8 +1676,10 @@ def main():
         CARE["dim"] = bool(dim)
         if scr:
             try:
-                scr.set_level(dim_level if dim else full)
-                scr.shift = SHIFTS[int(time.time() * 1000 // shift_ms) % 4] if shift_on and not busy else (0, 0)
+                lvl = SET["dim_contrast"] if dim else SET["contrast"]
+                if PREVIEW["level"] is not None and t < PREVIEW["until"]: lvl = PREVIEW["level"]
+                scr.set_level(lvl)
+                scr.shift = SHIFTS[int(time.time() // (SET["shift_minutes"] * 60)) % 4] if SET["pixel_shift"] and not busy else (0, 0)
             except OSError: pass
         # ---- booting, ready, shutting down: the system's own log on the screen
         mode = None

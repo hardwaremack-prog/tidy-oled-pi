@@ -41,6 +41,16 @@
   .down .msg { display:block; } .down .live { display:none; }
   footer { font-size:12px; color:var(--mute); text-align:center; }
   .hide { display:none !important; }
+  details.card summary { cursor:pointer; font-weight:600; font-size:14px; list-style:none; display:flex; justify-content:space-between; }
+  details.card summary::after { content:'\25BE'; color:var(--mute); }
+  details[open].card summary::after { content:'\25B4'; }
+  .set { display:grid; grid-template-columns:110px 1fr 44px; gap:8px 10px; align-items:center; margin-top:12px; font-size:14px; }
+  .set label { color:var(--mute); }
+  .set input[type=range] { width:100%; accent-color:var(--acc); }
+  .set output { text-align:right; font-variant-numeric:tabular-nums; color:var(--mute); }
+  .set select, .set input[type=time] { font:inherit; font-size:14px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--chip); color:var(--ink); }
+  .set .wide { grid-column:2 / 4; display:flex; gap:6px; align-items:center; }
+  .set .wide select, .set .wide input { flex:1; min-width:0; }
   .pad { display:grid; grid-template-columns:repeat(3, 1fr) 1.4fr; gap:6px; margin-top:8px; }
   .pad button { padding:12px 0; touch-action:none; user-select:none; -webkit-user-select:none; }
   .pad .fire { grid-row:span 2; background:var(--accbg); border-color:var(--acc); color:var(--acc); font-weight:600; }
@@ -122,6 +132,25 @@
         <span class="hint" id="kbdhint" style="margin:0"></span>
       </div>
     </div>
+    <details class="card" id="c-set">
+      <summary>Screen settings</summary>
+      <div class="set">
+        <label for="s-contrast">Brightness</label><input type="range" id="s-contrast" min="1" max="255"><output id="o-contrast"></output>
+        <label for="s-dim_contrast">Dim to</label><input type="range" id="s-dim_contrast" min="0" max="120"><output id="o-dim_contrast"></output>
+        <label for="s-dim_minutes">Dim after</label>
+        <div class="wide"><select id="s-dim_minutes"><option value="0">never</option><option value="1">1 minute</option><option value="2">2 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="30">30 minutes</option></select></div>
+        <label for="s-sleep_minutes">Turn off after</label>
+        <div class="wide"><select id="s-sleep_minutes"><option value="0">never</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option></select></div>
+        <label for="s-night">At night</label>
+        <div class="wide"><select id="s-night"><option value="dim">dim</option><option value="off">off</option><option value="no">leave it</option></select></div>
+        <label for="s-night_start">Night hours</label>
+        <div class="wide"><input type="time" id="s-night_start"><span style="color:var(--mute)">to</span><input type="time" id="s-night_end"></div>
+        <label for="s-pixel_shift">Pixel shift</label>
+        <div class="wide"><label style="color:var(--ink);display:flex;gap:8px;align-items:center"><input type="checkbox" id="s-pixel_shift"> move the picture 1 pixel every few minutes</label></div>
+      </div>
+      <div class="hint">Changes work straight away and are kept. Sliders show the level on the screen while you drag.</div>
+    </details>
+
     <footer id="foot">Arrow keys: previous / next &middot; Space: hold &middot; v<span id="ver"></span></footer>
   </div>
 </main>
@@ -198,6 +227,7 @@ async function pollState() {
     $('sw').classList.toggle('show', onSw);
     $('b-sw').textContent = st.sw_run ? 'Stop stopwatch' : (st.sw_ms ? 'Carry on' : 'Start stopwatch');
     buildPages(st.pages);
+    fillSettings(st.settings);
     const playing = !!st.game, term = !!st.term, sysmode = !!st.mode && st.mode !== 'ready';
     $('c-pages').classList.toggle('hide', playing || term || sysmode);
     $('c-term').classList.toggle('hide', !term);
@@ -265,7 +295,7 @@ function tkey(k, ctrl, alt) {
   tflush();
 }
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'SELECT') return;
+  if (['SELECT', 'INPUT'].includes(e.target.tagName)) return;
   if (st && st.term) {
     if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph'].includes(e.key)) return;
     if (e.ctrlKey && (e.key === 'v' || e.key === 'V')) return;          // let the paste happen
@@ -287,6 +317,28 @@ addEventListener('paste', e => {
 document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => tkey(b.dataset.t, b.dataset.ctrl === '1', false));
 $('b-term').onclick = () => post('term', '&on=' + (st && st.term ? 0 : 1));
 $('b-tclose').onclick = () => post('term', '&on=0');
+// ---- screen settings
+function setv(k, v) { fetch('/cmd?c=set&k=' + k + '&v=' + encodeURIComponent(v), { method: 'POST' }).catch(() => {}); }
+function fillSettings(S) {
+  if (!S) return;
+  for (const k in S) {
+    const el = $('s-' + k); if (!el || el === document.activeElement) continue;
+    if (el.type === 'checkbox') el.checked = !!S[k];
+    else if (el.tagName === 'SELECT') {
+      const v = String(+S[k] === +S[k] && k.endsWith('minutes') ? +S[k] : S[k]);
+      if (![...el.options].some(o => o.value === v)) { const o = document.createElement('option'); o.value = v; o.textContent = v + ' minutes'; el.appendChild(o); }
+      el.value = v;
+    } else el.value = S[k];
+    const o = $('o-' + k); if (o) o.textContent = S[k];
+  }
+}
+['contrast', 'dim_contrast'].forEach(k => {
+  const el = $('s-' + k); let at = 0;
+  el.addEventListener('input', () => { $('o-' + k).textContent = el.value; if (Date.now() - at > 150) { at = Date.now(); setv(k, el.value); } });
+  el.addEventListener('change', () => setv(k, el.value));
+});
+['dim_minutes', 'sleep_minutes', 'night', 'night_start', 'night_end'].forEach(k => $('s-' + k).addEventListener('change', e => setv(k, e.target.value)));
+$('s-pixel_shift').addEventListener('change', e => setv('pixel_shift', e.target.checked ? 1 : 0));
 addEventListener('blur', () => fetch('/cmd?c=keysclear', { method: 'POST' }).catch(() => {}));
 document.querySelectorAll('.pad button').forEach(b => {
   const k = b.dataset.k;

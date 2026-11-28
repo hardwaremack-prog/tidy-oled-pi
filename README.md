@@ -54,6 +54,7 @@ The installer puts a **Tidy OLED Remote** icon on the desktop and in the menu (A
 - **Previous / Hold this page / Next** (or the arrow keys and Space)
 - **Jump to a page**: pick any of the 20 pages from the list. Pages with nothing to show yet are greyed out.
 - **Turn screen off / on**
+- **Screen settings**: brightness, dim level, dim after, turn off after, night mode and hours, pixel shift
 - **Stopwatch start / stop / reset** when you're on the stopwatch page, so you don't need a button for it
 - **Games**, the **Terminal** and the **Pi keyboard** switch (see below)
 
@@ -104,7 +105,7 @@ No button? `sudo systemctl kill -s USR1 tidy-oled` goes to the next page, and `-
 
 ## Looking after the screen
 
-OLEDs wear where pixels stay lit, so Tidy OLED looks after its screen. All of these can be changed under `[care]` in the settings:
+OLEDs wear where pixels stay lit, so Tidy OLED looks after its screen. Everything here can be changed in the remote under **Screen settings** (brightness and dim sliders, dim after, turn off after, night mode and hours, pixel shift). Changes work straight away and are kept. They can also be set under `[care]` in the settings file:
 
 - **Pixel shift:** every 3 minutes the whole picture moves by 1 pixel, cycling through 4 positions, so the lines that never move don't always wear the same pixels. It's off during games, the terminal and the boot screens.
 - **Auto-dim:** after 5 minutes with nothing happening, the screen drops to low brightness. A button press, the remote, a key, a new message, music playing or a network burst brings full brightness straight back.
