@@ -55,11 +55,28 @@ The installer puts a **Tidy OLED Remote** icon on the desktop and in the menu (A
 - **Jump to a page**: pick any of the 20 pages from the list. Pages with nothing to show yet are greyed out.
 - **Turn screen off / on**
 - **Stopwatch start / stop / reset** when you're on the stopwatch page, so you don't need a button for it
-- **Games** and the **Pi keyboard** switch (see Games below)
+- **Games**, the **Terminal** and the **Pi keyboard** switch (see below)
 
 It works even before the screen is wired up. The remote shows "no screen found – mirror only", and the screen is picked up by itself once it's connected. To use the remote from your phone too, set `listen = 0.0.0.0` under `[remote]` in the settings, then open `http://<pi name>.local:8099`.
 
 ![The remote](docs/remote.png)
+
+## Boot and shutdown on the screen
+
+![Boot, ready, shutdown](docs/boot.png)
+
+Tidy OLED starts early in the boot, so the screen scrolls the **real boot log** live: kernel messages, then every service as it starts, with an inverse `OK` tag (or a blinking `!!` if one fails). A bar along the top shows seconds since power-on and how many startup jobs are left. When the boot finishes it shows **READY**, how long it took, how many services are running (and how many failed), and the IP address. Then the pages start.
+
+When you shut down or restart, it shows **SHUTTING DOWN** or **RESTARTING** over a log of each service stopping. Tidy OLED is one of the last things to stop, so you see almost all of it. The last picture says **Safe to switch off** or **Restarting...**. If the Pi keeps its 3.3V pin powered after it halts, that message stays up until you switch off.
+
+## Terminal on the screen
+
+A real bash shell on the little screen: 32 columns by 10 lines, with a blinking cursor and a short prompt so there's room to type. Full-screen programs like `htop`, `nano` and `less` work too.
+
+- **Pi keyboard:** with **Pi keyboard: on** in the remote, **Ctrl+Alt+O** opens it and closes it again. While it's open, your typing goes to the OLED shell only.
+- **Remote:** click **Terminal**, then just type in the remote window. Ctrl+V pastes, and there are buttons for Esc, Tab, Ctrl+C, Ctrl+D and the arrows.
+- Type `exit` to leave.
+- For safety, the terminal only works on the Pi itself. It's turned off for phones and other computers, even if you open the remote to your network.
 
 ## Games
 

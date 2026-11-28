@@ -101,11 +101,25 @@
       <div class="hint">Keys: W A S D or arrows &middot; Space fire / drop / launch &middot; W turns blocks &middot; P pause &middot; Esc back</div>
     </div>
 
+    <div class="card hide" id="c-term">
+      <div class="row" style="align-items:center">
+        <span style="flex:2"><b>Terminal</b> on the OLED: just type</span>
+        <button id="b-tclose" style="flex:1">Close terminal</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button data-t="Escape">Esc</button><button data-t="Tab">Tab</button>
+        <button data-t="c" data-ctrl="1">Ctrl+C</button><button data-t="d" data-ctrl="1">Ctrl+D</button>
+        <button data-t="ArrowUp">&#9650;</button><button data-t="ArrowDown">&#9660;</button>
+      </div>
+      <div class="hint">Ctrl+V pastes &middot; Ctrl+Alt+O on the Pi keyboard opens / closes it too &middot; type <code>exit</code> to leave</div>
+    </div>
+
     <div class="card" id="c-games">
       <div class="row" id="gamebtns"></div>
       <div class="row" style="margin-top:8px; align-items:center">
-        <button id="b-kbd" style="flex:none" title="Play with the Pi's own keyboard, even with this window closed. Ctrl+Alt+G opens the games.">Pi keyboard: off</button>
-        <span class="hint" id="kbdhint" style="margin:0">Ctrl+Alt+G opens the games from the keyboard</span>
+        <button id="b-term" style="flex:none" title="A real terminal on the little screen">Terminal</button>
+        <button id="b-kbd" style="flex:none" title="Use the Pi's own keyboard for the games and the terminal, even with this window closed">Pi keyboard: off</button>
+        <span class="hint" id="kbdhint" style="margin:0"></span>
       </div>
     </div>
     <footer id="foot">Arrow keys: previous / next &middot; Space: hold &middot; v<span id="ver"></span></footer>
@@ -184,8 +198,17 @@ async function pollState() {
     $('sw').classList.toggle('show', onSw);
     $('b-sw').textContent = st.sw_run ? 'Stop stopwatch' : (st.sw_ms ? 'Carry on' : 'Start stopwatch');
     buildPages(st.pages);
-    const playing = !!st.game;
-    $('c-pages').classList.toggle('hide', playing);
+    const playing = !!st.game, term = !!st.term, sysmode = !!st.mode && st.mode !== 'ready';
+    $('c-pages').classList.toggle('hide', playing || term || sysmode);
+    $('c-term').classList.toggle('hide', !term);
+    $('b-term').classList.toggle('on', term);
+    $('b-term').disabled = !st.local;
+    $('b-term').title = st.local ? 'A real terminal on the little screen' : 'The terminal only works on the Pi itself';
+    if (st.mode) {
+      $('pname').textContent = st.mode === 'boot' ? 'the boot log' : st.mode === 'shutdown' ? 'the shutdown log' : 'Ready';
+      $('pnote').textContent = st.mode === 'ready' ? 'boot finished' : 'live';
+      $('bar').style.width = '100%';
+    } else if (term) { $('pname').textContent = 'Terminal'; $('pnote').textContent = 'typing goes to the OLED'; $('bar').style.width = '100%'; }
     $('c-play').classList.toggle('hide', !playing);
     if (playing) {
       const gm = st.games.find(x => x.id === st.game);
@@ -201,7 +224,7 @@ async function pollState() {
     $('b-kbd').classList.toggle('on', st.kbd);
     $('b-kbd').disabled = st.kbd_ok === false;
     const kh = $('kbdhint');
-    kh.textContent = st.kbd_ok === false ? st.kbd_err : (st.kbd && st.kbd_err) ? st.kbd_err : st.kbd ? 'On: Ctrl+Alt+G opens the games' : 'Ctrl+Alt+G opens the games (when on)';
+    kh.textContent = st.kbd_ok === false ? st.kbd_err : (st.kbd && st.kbd_err) ? st.kbd_err : st.kbd ? 'Ctrl+Alt+G games, Ctrl+Alt+O terminal' : 'turn on for Ctrl+Alt+G / Ctrl+Alt+O';
     kh.classList.toggle('bad', st.kbd_ok === false || !!(st.kbd && st.kbd_err));
   } catch (e) {}
 }
@@ -215,8 +238,38 @@ $('b-power').onclick = () => post(st && st.asleep ? 'wake' : 'sleep');
 const GK = { ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right', ArrowUp:'up', KeyW:'up', ArrowDown:'down', KeyS:'down',
              Space:'fire', Enter:'fire', NumpadEnter:'fire', KeyP:'pause', Escape:'quit', KeyQ:'quit' };
 function key(k, d) { fetch('/cmd?c=key&k=' + k + '&d=' + (d ? 1 : 0), { method: 'POST' }).catch(() => {}); }
+// typing for the terminal: turned into what a terminal sends, queued, and sent in order (one request at a time)
+const NAMED = { Enter:'\r', Backspace:'\x7f', Tab:'\t', Escape:'\x1b', ArrowUp:'\x1b[A', ArrowDown:'\x1b[B', ArrowRight:'\x1b[C',
+                ArrowLeft:'\x1b[D', Home:'\x1b[H', End:'\x1b[F', Delete:'\x1b[3~', Insert:'\x1b[2~', PageUp:'\x1b[5~', PageDown:'\x1b[6~' };
+let tq = '', tbusy = false;
+function chord(k, ctrl, alt) {
+  if (NAMED[k] !== undefined) return (alt ? '\x1b' : '') + NAMED[k];
+  if (k.length !== 1) return null;
+  if (ctrl) {
+    const c = k.toLowerCase();
+    if (c >= 'a' && c <= 'z') k = String.fromCharCode(c.charCodeAt(0) - 96);
+    else if (c === '[') k = '\x1b'; else if (c === '\\') k = '\x1c'; else if (c === ']') k = '\x1d'; else if (c === ' ' || c === '@') k = '\x00';
+  }
+  return (alt ? '\x1b' : '') + k;
+}
+function tflush() {
+  if (tbusy || !tq) return;
+  const data = tq; tq = ''; tbusy = true;
+  fetch('/cmd?c=tkey&raw=' + encodeURIComponent(data), { method: 'POST' })
+    .catch(() => {}).finally(() => { tbusy = false; tflush(); });
+}
+function tkey(k, ctrl, alt) {
+  const s = chord(k, ctrl, alt);
+  if (s === null) { tq += k.replace(/\r?\n/g, '\r'); } else tq += s;     // (several characters: pasted text)
+  tflush();
+}
 addEventListener('keydown', e => {
   if (e.target.tagName === 'SELECT') return;
+  if (st && st.term) {
+    if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph'].includes(e.key)) return;
+    if (e.ctrlKey && (e.key === 'v' || e.key === 'V')) return;          // let the paste happen
+    e.preventDefault(); tkey(e.key, e.ctrlKey, e.altKey); return;
+  }
   if (st && st.game) {
     const k = GK[e.code]; if (!k) return;
     e.preventDefault(); if (!e.repeat) key(k, true); return;
@@ -226,6 +279,13 @@ addEventListener('keydown', e => {
   else if (e.key === ' ') { e.preventDefault(); post('hold'); }
 });
 addEventListener('keyup', e => { if (st && st.game && GK[e.code]) { e.preventDefault(); key(GK[e.code], false); } });
+addEventListener('paste', e => {
+  if (!st || !st.term) return;
+  e.preventDefault(); const t = (e.clipboardData || window.clipboardData).getData('text'); if (t) tkey(t, false, false);
+});
+document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => tkey(b.dataset.t, b.dataset.ctrl === '1', false));
+$('b-term').onclick = () => post('term', '&on=' + (st && st.term ? 0 : 1));
+$('b-tclose').onclick = () => post('term', '&on=0');
 addEventListener('blur', () => fetch('/cmd?c=keysclear', { method: 'POST' }).catch(() => {}));
 document.querySelectorAll('.pad button').forEach(b => {
   const k = b.dataset.k;
@@ -239,7 +299,7 @@ $('b-kbd').onclick = () => post('kbd', '&on=' + (st && st.kbd ? 0 : 1));
 // opened big (a browser that ignored the size it was asked for)? shrink to fit the remote
 try { if (window.outerWidth > 760 || window.outerHeight > 900) window.resizeTo(500, 720); } catch (e) {}
 (function frameLoop() {                       // ~30 a second while a game is on, 10 otherwise
-  pollFrame().finally(() => setTimeout(frameLoop, st && st.game ? 30 : 100));
+  pollFrame().finally(() => setTimeout(frameLoop, st && (st.game || st.term || st.mode) ? 30 : 100));
 })();
 setInterval(pollState, 500);
 pollState();

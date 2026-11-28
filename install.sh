@@ -20,35 +20,39 @@ echo "== Installing what it needs"
 APT="apt-get -o DPkg::Lock::Timeout=300"
 if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; then echo "   (waiting for another install / update to finish...)"; fi
 $APT update -qq || true
-$APT install -y i2c-tools python3-smbus2 python3-gpiozero python3-evdev playerctl || \
-  { $APT install -y i2c-tools python3-pip python3-gpiozero python3-evdev playerctl; pip3 install --break-system-packages smbus2; }
+$APT install -y i2c-tools python3-smbus2 python3-gpiozero python3-evdev python3-pyte playerctl || \
+  { $APT install -y i2c-tools python3-pip python3-gpiozero python3-evdev playerctl; pip3 install --break-system-packages smbus2 pyte; }
 
 echo "== Copying to /opt/tidy-oled"
 mkdir -p /opt/tidy-oled
-cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" /opt/tidy-oled/
+cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/sysview.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" /opt/tidy-oled/
 chmod +x /opt/tidy-oled/tidy-oled-remote.sh
 [ -f /etc/tidy-oled.ini ] || cp "$SRC/tidy-oled.ini" /etc/tidy-oled.ini
-usermod -aG i2c,gpio,video,input "$RUN_USER" || true
+usermod -aG i2c,gpio,video,input,systemd-journal "$RUN_USER" || true
 
 cat > /etc/systemd/system/tidy-oled.service <<EOF
 [Unit]
 Description=Tidy OLED - the little utility screen
-After=network-online.target
-Wants=network-online.target
+# early in the boot (to show the boot log) and one of the last to stop (to show the shutdown)
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service systemd-journald.service
+Before=basic.target
 
 [Service]
 User=$RUN_USER
-SupplementaryGroups=i2c gpio video input
+SupplementaryGroups=i2c gpio video input systemd-journal
 Environment=XDG_RUNTIME_DIR=/run/user/$RUN_UID
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$RUN_UID/bus
 ExecStart=/usr/bin/python3 /opt/tidy-oled/tidy_oled.py
 Restart=always
-RestartSec=5
+RestartSec=3
+TimeoutStopSec=4
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=basic.target
 EOF
 systemctl daemon-reload
+systemctl disable tidy-oled >/dev/null 2>&1 || true      # (re-linked: it now starts with the boot itself)
 systemctl enable tidy-oled
 
 echo "== Adding the Tidy OLED Remote icon (desktop and menu)"

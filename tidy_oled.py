@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "1.3"
+VERSION = "1.4"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -37,6 +37,7 @@ WORLD = [bytes.fromhex(r) for r in DATA["world"]["rows"]]
 COLOR_NAMES, COLOR_MEANINGS, AFFIRM = DATA["colors"], DATA["meanings"], DATA["affirm"]
 sys.path.insert(0, HERE)
 import games as GAMES_MOD                             # Snake, Blocks, Bricks, Missile Command
+import sysview as SV                                  # the boot / shutdown screens and the terminal
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".config", "tidy-oled", "state.json")
 
 WDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -617,7 +618,7 @@ def net_loop():                                       # weather every 25 min, wo
                     fn(); due[fn] = time.time() + every[fn]
                 except Exception as e:
                     print("[tidy-oled] %s: %s" % (fn.__name__, e), file=sys.stderr)
-                    due[fn] = time.time() + 120          # no internet yet: try again in 2 minutes
+                    due[fn] = time.time() + 30           # no internet yet: try again soon
         time.sleep(5)
 
 
@@ -1252,7 +1253,9 @@ def splash(scr, msg):
 # ====================================================================== the screen remote (a little web page, opened by the desktop icon)
 LIVE = {"frame": bytes(1024), "n": 0, "ctl": None, "asleep": False, "screen": False}
 EV = {"next": False, "prev": False, "hold": False, "goto": None, "sw": False, "swreset": False, "sleep": False, "wake": False,
-      "game": None, "gamequit": False}
+      "game": None, "gamequit": False, "term": None}
+TERM = {"t": None}                                    # the terminal on the screen, while it's open
+MODE = {"m": None}                                    # boot / ready / shutdown, for the remote
 KEYS = GAMES_MOD.Keys()
 GAME = {"r": None}                                    # the games' runner while they're open
 KBD = {"on": False, "ok": None, "err": ""}            # the Pi's own keyboard for the games
@@ -1288,7 +1291,10 @@ def kbd_loop():
               E.KEY_DOWN: "down", E.KEY_S: "down", E.KEY_SPACE: "fire", E.KEY_ENTER: "fire", E.KEY_KPENTER: "fire",
               E.KEY_P: "pause", E.KEY_ESC: "quit", E.KEY_Q: "quit"}
     CTRL = (E.KEY_LEFTCTRL, E.KEY_RIGHTCTRL); ALT = (E.KEY_LEFTALT, E.KEY_RIGHTALT)
-    devs = {}; grabbed = False; scan_at = 0; mods = set()
+    SHIFT = (E.KEY_LEFTSHIFT, E.KEY_RIGHTSHIFT)
+    devs = {}; grabbed = False; scan_at = 0; mods = set(); caps = False
+    try: table = SV.keytable()
+    except Exception: table = {}
     KBD["ok"] = True
     while True:
         if not KBD["on"]:
@@ -1312,7 +1318,7 @@ def kbd_loop():
                 KBD["err"] = "" if devs else "no keyboard found (is this user in the input group? reboot after installing)"
             except OSError as e:
                 KBD["err"] = str(e)
-        want = GAME["r"] is not None and GAME["r"].state in ("play", "paused", "over", "menu")
+        want = GAME["r"] is not None or TERM["t"] is not None
         if want != grabbed:
             for d in devs.values():
                 try: d.grab() if want else d.ungrab()
@@ -1332,10 +1338,26 @@ def kbd_loop():
                 devs.pop(d.path, None); continue
             for ev in evs:
                 if ev.type != E.EV_KEY: continue
-                if ev.code in CTRL + ALT:
+                if ev.code in CTRL + ALT + SHIFT:
                     (mods.add if ev.value else mods.discard)(ev.code); continue
-                if ev.value == 1 and ev.code == E.KEY_G and mods & set(CTRL) and mods & set(ALT):
+                ctrl, alt, shift = bool(mods & set(CTRL)), bool(mods & set(ALT)), bool(mods & set(SHIFT))
+                if ev.value == 1 and ctrl and alt and ev.code == E.KEY_G:
                     EV["game"] = "menu"; continue
+                if ev.value == 1 and ctrl and alt and ev.code == E.KEY_O:
+                    EV["term"] = "toggle"; continue
+                if ev.value == 1 and ev.code == E.KEY_CAPSLOCK:
+                    caps = not caps; continue
+                t = TERM["t"]
+                if t is not None:                     # typing into the terminal (held keys repeat)
+                    if ev.value in (1, 2):
+                        sp = SV.special_from_code(ev.code)
+                        if sp: t.write(("\x1b" + sp) if alt and len(sp) == 1 else sp)
+                        elif ev.code in table:
+                            a, b = table[ev.code]
+                            ch = b if shift else a
+                            if caps and a.isalpha(): ch = a if shift else b
+                            t.write(SV.chord(ch, ctrl, alt))
+                    continue
                 if GAME["r"] is None: continue
                 a = KEYMAP.get(ev.code)
                 if a:
@@ -1348,7 +1370,7 @@ PAGE_TITLES = {"status": "Status", "watch": "Watch", "now_playing": "Now playing
                "network": "Network", "top_cpu": "Top CPU", "top_ram": "Top RAM"}
 
 
-def remote_state():
+def remote_state(local=True):
     ctl = LIVE["ctl"]
     if not ctl:
         return {"starting": True}
@@ -1359,6 +1381,7 @@ def remote_state():
             "game_state": gr.state if gr else None,
             "games": [{"id": c.name, "title": c.title} for c in GAMES_MOD.GAMES],
             "kbd": KBD["on"], "kbd_ok": KBD["ok"], "kbd_err": KBD["err"],
+            "term": TERM["t"] is not None, "local": local, "mode": MODE["m"],
             "page": PAGE_NAMES[ctl.page], "held": ctl.held, "spike": ctl.spike, "left": left, "len": ctl.page_len, "button": bool(ctl.button),
             "sw_run": ctl.sw_run, "sw_ms": ctl.sw_ms(), "n": LIVE["n"],
             "pages": [{"id": PAGE_NAMES[p], "title": PAGE_TITLES[PAGE_NAMES[p]], "ready": p == P_SW or ctl.ready(p),
@@ -1390,12 +1413,15 @@ def remote_server():
                 self.send(200, json.dumps({"n": LIVE["n"], "asleep": LIVE["asleep"],
                                            "f": base64.b64encode(LIVE["frame"]).decode()}))
             elif u.path == "/state":
-                self.send(200, json.dumps(remote_state()))
+                self.send(200, json.dumps(remote_state(self.local())))
             else:
                 self.send(404, '{"error":"not found"}')
 
+        def local(self):
+            return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
         def do_POST(self):
-            u = urlparse(self.path); q = parse_qs(u.query)
+            u = urlparse(self.path); q = parse_qs(u.query, keep_blank_values=True)
             c = u.path.strip("/")
             if c == "cmd" and q.get("c"):
                 c = q["c"][0]
@@ -1411,6 +1437,19 @@ def remote_server():
                 else: KEYS.up(k)
             elif c == "keysclear":
                 KEYS.clear()
+            elif c in ("term", "tkey"):                # the terminal: only from this Pi itself, never over the network
+                if not self.local():
+                    return self.send(403, '{"error":"the terminal only works on the Pi itself"}')
+                if c == "term":
+                    EV["term"] = (q.get("on") or ["toggle"])[0]
+                elif TERM["t"] is not None and q.get("raw"):
+                    TERM["t"].write(q["raw"][0])
+                elif TERM["t"] is not None and q.get("k"):
+                    k = q["k"][0]
+                    ctrl = (q.get("ctrl") or ["0"])[0] == "1"; alt = (q.get("alt") or ["0"])[0] == "1"
+                    if k in SV.NAMED: TERM["t"].write(("\x1b" if alt else "") + SV.NAMED[k])
+                    elif len(k) == 1: TERM["t"].write(SV.chord(k, ctrl, alt))
+                    else: TERM["t"].write(k.replace("\r\n", "\r").replace("\n", "\r"))   # pasted text
             elif c == "goto" and q.get("page") and q["page"][0] in PAGE_NAMES:
                 EV["goto"] = PAGE_NAMES.index(q["page"][0])
             else:
@@ -1437,7 +1476,7 @@ def connect_screen():
 
 
 def main():
-    scr = connect_screen(); scr_try = ms()
+    scr = connect_screen(); scr_try = ms(); started = ms()
     threading.Thread(target=remote_server, daemon=True).start()
     splash(scr, "starting on " + model_name().title())
     threading.Thread(target=sys_loop, daemon=True).start()
@@ -1462,7 +1501,22 @@ def main():
             print("[tidy-oled] no button on GPIO %s (%s)" % (pin, e), file=sys.stderr)
     signal.signal(signal.SIGUSR1, lambda *a: EV.__setitem__("next", True))
     signal.signal(signal.SIGUSR2, lambda *a: EV.__setitem__("hold", True))
-    signal.signal(signal.SIGTERM, lambda *a: (power(False), os._exit(0)))
+    sysst = SV.SysState(); journal = SV.Journal(); view = SV.LogView(journal)
+    booting = sysst.booting_at_start; ready_until = 0; ready_info = None; shut = False; sys_frame = 0
+
+    def on_term(*a):                                  # stopped: at shutdown, a last picture; otherwise screen off
+        going = ""
+        if (SV.run(["systemctl", "is-system-running"], 1) == "stopping") or sysst.stopping:
+            going = sysst.check_going() or "poweroff"
+        if TERM["t"]: TERM["t"].close()
+        if going and scr:
+            try:
+                g.clear(); g.color = 1; SV.draw_goodbye(g, going); scr.show(bytes(g.to_ssd1306()))
+            except OSError: pass
+        else:
+            power(False)
+        os._exit(0)
+    signal.signal(signal.SIGTERM, on_term)
 
     def stopwatch(reset=False):
         if reset: ctl.sw_run = False; ctl.sw_acc = 0
@@ -1477,7 +1531,7 @@ def main():
     ctl.go(P_STATUS)
     while True:
         t = ms()
-        if scr is None and t - scr_try > 15000:      # plugged in later? find it
+        if scr is None and t - scr_try > (1000 if t - started < 60000 else 15000):   # plugged in later? find it
             scr_try = t; scr = connect_screen()
             if scr and asleep: power(False)
         down = bool(btn and btn.is_pressed)
@@ -1517,9 +1571,80 @@ def main():
             power(False); asleep = True
         if sleep_ms and asleep and not off_by_hand and t - wake_at < sleep_ms:
             power(True); asleep = False
+        # ---- booting, ready, shutting down: the system's own log on the screen
+        mode = None
+        if sysst.stopping:
+            if not shut:
+                shut = True
+                while len(journal.q) > 6: journal.q.popleft()   # (the lines just before shutdown began)
+                if TERM["t"]: TERM["t"].close(); TERM["t"] = None
+                GAME["r"] = None
+            mode = "shutdown"
+        elif booting:
+            if not sysst.booting:                     # boot finished: say so for a few seconds
+                booting = False; ready_until = t + 6000
+                sa = SV.run(["systemd-analyze"], 5)
+                m = re.search(r"=\s*(?:(\d+)min\s*)?([\d.]+)s", sa)
+                secs = (int(m.group(1) or 0) * 60 + float(m.group(2))) if m else SV.uptime()
+                failed = len([l for l in SV.run(["systemctl", "--failed", "--no-legend", "--plain"]).splitlines() if l.strip()])
+                n_units = len([l for l in SV.run(["systemctl", "list-units", "--type=service", "--state=running",
+                                                  "--no-legend", "--plain"]).splitlines() if l.strip()])
+                ready_info = (secs, failed, n_units)
+            else:
+                mode = "boot"
+        if mode is None and t < ready_until: mode = "ready"
+        if mode is None and not sysst.stopping and not booting and len(journal.q) > 20:
+            journal.q.clear()                         # (not showing the log: don't keep it)
+        MODE["m"] = mode
+        if mode:
+            if asleep: power(True); asleep = False; off_by_hand = False
+            wake_at = t
+            if t - sys_frame >= 60:
+                dt = (t - sys_frame) / 1000 if sys_frame else 0.06; sys_frame = t
+                view.update(dt)
+                g.clear(); g.color = 1; blink = (t // 400) % 2 == 0
+                if mode == "boot": SV.draw_boot(g, view, sysst, blink)
+                elif mode == "shutdown": SV.draw_shutdown(g, view, sysst, blink)
+                else: SV.draw_ready(g, ready_info[0], ready_info[1], S.ip, ready_info[2])
+                fb = bytes(g.to_ssd1306()); LIVE["frame"] = fb; LIVE["n"] += 1; LIVE["asleep"] = False
+                if scr:
+                    try: scr.show(fb)
+                    except OSError: scr = None; scr_try = t
+            time.sleep(0.01)
+            continue
+
+        # ---- the terminal: Ctrl+Alt+O (Pi keyboard) or the remote's Terminal button
+        if EV["term"]:
+            want = EV["term"]; EV["term"] = None
+            if TERM["t"] and want in ("toggle", "0"):
+                TERM["t"].close(); TERM["t"] = None; ctl.page_at = t; last_frame = 0
+            elif not TERM["t"] and want in ("toggle", "1"):
+                try:
+                    TERM["t"] = SV.OledTerm(HERE); GAME["r"] = None; KEYS.clear()
+                except Exception as e:
+                    print("[tidy-oled] terminal can't start:", e, file=sys.stderr)
+            if asleep: power(True); asleep = False; off_by_hand = False
+        if TERM["t"]:
+            tt = TERM["t"]
+            if not tt.alive:                          # typed exit
+                tt.close(); TERM["t"] = None; ctl.page_at = t; last_frame = 0
+            else:
+                wake_at = t
+                blink = (t // 500) % 2 == 0
+                if tt.dirty or blink != getattr(tt, "_blink", None) or t - last_frame > 1000:
+                    tt._blink = blink; last_frame = t
+                    g.clear(); g.color = 1; tt.draw(g, blink)
+                    fb = bytes(g.to_ssd1306()); LIVE["frame"] = fb; LIVE["n"] += 1; LIVE["asleep"] = False
+                    if scr:
+                        try: scr.show(fb)
+                        except OSError: scr = None; scr_try = t
+                time.sleep(0.015)
+                continue
+
         # the games: open, played, closed
         if EV["game"]:
             name = EV["game"]; EV["game"] = None
+            if TERM["t"]: TERM["t"].close(); TERM["t"] = None
             if GAME["r"] is None: GAME["r"] = GAMES_MOD.Runner(KEYS, STATE_PATH)
             if name == "menu": GAME["r"].state = "menu"
             else: GAME["r"].start(name)

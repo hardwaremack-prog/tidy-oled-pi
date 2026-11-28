@@ -1,0 +1,6 @@
+# the shell on the little OLED (32 x 10): your usual settings, then a short prompt that fits
+[ -f ~/.bashrc ] && . ~/.bashrc
+PS1='\[\e[7m\]\W\[\e[0m\]\$ '
+export PAGER=less LESS=-R COLUMNS=32 LINES=10
+alias ls='ls --color=never -C'
+echo "OLED terminal  Ctrl+Alt+O: leave"
