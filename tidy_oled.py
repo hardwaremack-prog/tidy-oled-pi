@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.3.2"
+VERSION = "2.4"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -62,6 +62,7 @@ CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "f
                "remote": {"port": "8099", "listen": "127.0.0.1"},
                "midi": {"folder": "~/Music/MIDI", "soundfont": ""},
                "mp3": {"folder": "~/Music"},
+               "power": {"sensor": "auto", "shunt_ohms": "0.1"},
                "update": {"repo": "https://github.com/hardwaremack-prog/tidy-oled-pi", "branch": "main"},
                "care": {"pixel_shift": "yes", "shift_minutes": "3", "dim_minutes": "5", "dim_contrast": "30", "day_dim_contrast": "140",
                         "night": "dim", "night_start": "23:00", "night_end": "07:00"}})
@@ -320,6 +321,8 @@ class State:
     volts_sdram = None
     watts = None                                     # Pi 5 / 500 only (the power chip can be read)
     volts_in = None
+    watts_est = None                                 # no way to measure it (Pi 400 / 4): worked out from the CPU
+    sensor = None                                    # an INA219 / INA226 on the I2C pins: {"name", "v", "a", "w"}
     throttled = None
     net_if = ""
     rx = 0                                           # bytes a second now
@@ -407,6 +410,60 @@ def read_power():
         volts = dict(re.findall(r"(\w+)_V volt\(\d+\)=([\d.]+)V", adc))
         S.watts = sum(float(amps[k]) * float(volts[k]) for k in amps if k in volts)
         S.volts_in = float(volts["EXT5V"]) if "EXT5V" in volts else None
+        return
+    read_sensor()
+    # no way to measure it here: work it out from how busy and how fast the CPU is (the model's typical draw)
+    idle, full = POWER_MODEL.get(S.model, (2.5, 6.0))
+    stock = S.stock_mhz or S.cpu_mhz or 1
+    S.watts_est = idle + (full - idle) * min(1.0, S.cpu_pct / 100.0) * min(1.4, (S.cpu_mhz or stock) / stock)
+
+
+POWER_MODEL = {"PI 400": (2.7, 5.9), "PI 4": (2.7, 6.4), "PI 3": (1.4, 3.7), "PI 3B+": (1.9, 5.1),
+               "PI ZERO 2 W": (0.6, 2.0), "PI CM4": (2.3, 6.0)}   # watts: idle, all four cores flat out
+_SENSOR = {"bus": None, "addr": None, "kind": None, "next": 0.0}
+
+
+def _word(bus, addr, reg):                            # INA chips send the high byte first
+    v = bus.read_word_data(addr, reg)
+    return ((v & 0xFF) << 8) | (v >> 8)
+
+
+def read_sensor():
+    """An INA219 / INA226 power sensor in the 5V line, on the same I2C pins as the screen: real volts, amps, watts."""
+    if CFG["power"]["sensor"].strip().lower() in ("no", "off", "none"): return
+    try:
+        from smbus2 import SMBus
+    except ImportError:
+        return
+    if _SENSOR["addr"] is None:                       # look for one now and then (it might be added later)
+        if time.time() < _SENSOR["next"]: return
+        _SENSOR["next"] = time.time() + 60
+        try:
+            bus = _SENSOR["bus"] or SMBus(int(CFG["screen"]["bus"])); _SENSOR["bus"] = bus
+        except Exception:
+            return
+        for a in range(0x40, 0x50):
+            try:
+                if _word(bus, a, 0xFE) == 0x5449 and (_word(bus, a, 0xFF) >> 4) == 0x226:
+                    _SENSOR.update(addr=a, kind="INA226"); break
+                if _word(bus, a, 0x00) in (0x399F, 0x3FFF, 0x199F):
+                    _SENSOR.update(addr=a, kind="INA219"); break
+            except Exception:
+                continue
+        if _SENSOR["addr"] is None: return
+        print("[tidy-oled] power sensor: %s at 0x%02X" % (_SENSOR["kind"], _SENSOR["addr"]), file=sys.stderr)
+    bus, a = _SENSOR["bus"], _SENSOR["addr"]
+    try:
+        ohms = max(0.001, float(CFG["power"]["shunt_ohms"] or 0.1))
+        sh = _word(bus, a, 0x01); sh = sh - 0x10000 if sh & 0x8000 else sh
+        if _SENSOR["kind"] == "INA226":
+            v = _word(bus, a, 0x02) * 1.25e-3; amps = sh * 2.5e-6 / ohms
+        else:
+            v = (_word(bus, a, 0x02) >> 3) * 4e-3; amps = sh * 1e-5 / ohms
+        amps = abs(amps)
+        S.sensor = {"name": _SENSOR["kind"], "v": v, "a": amps, "w": v * amps}
+    except Exception:
+        S.sensor = None; _SENSOR["addr"] = None        # unplugged: look again later
 
 
 def read_cores():
@@ -1039,31 +1096,43 @@ def draw_power():
         b = "%.1f" % S.watts; g.text(0, 34, b); g.set_font("helvB10"); g.text(_w(b, "helvB18") + 2, 34, "W")
         g.set_font("f5x7")
         if S.volts_in: a = "in %.2fV" % S.volts_in; g.text(128 - g.width(a), 20, a)
+    elif S.sensor:                                    # measured by the INA sensor in the 5V line
+        se = S.sensor
+        b = "%.1f" % se["w"]; g.text(0, 34, b); g.set_font("helvB10"); g.text(_w(b, "helvB18") + 2, 34, "W")
+        g.set_font("f5x7")
+        a = "%.2fV" % se["v"]; g.text(128 - g.width(a), 20, a)
+        a = "%.2fA" % se["a"]; g.text(128 - g.width(a), 30, a)
+    elif S.watts_est is not None:                     # worked out: there's nothing on the board to measure it
+        b = "%.1f" % S.watts_est; g.text(8, 34, b); g.set_font("helvB10"); g.text(8 + _w(b, "helvB18") + 2, 34, "W")
+        g.set_font("helvB10"); g.text(0, 30, "~")
+        g.set_font("f5x7"); g.text(128 - g.width("estimated"), 20, "estimated")
     elif S.volts_core is not None:
         b = "%.2f" % S.volts_core; g.text(0, 34, b); g.set_font("helvB10"); g.text(_w(b, "helvB18") + 2, 34, "V")
         g.set_font("f5x7"); g.text(128 - g.width("CPU core"), 20, "CPU core")
     else:
         g.set_font("f6x10"); g.text(0, 30, "vcgencmd not found")
     g.set_font("f5x7")
-    if S.volts_core is not None and S.watts is not None:
+    if S.volts_core is not None and (S.watts is not None or (S.watts_est is not None and not S.sensor)):
         a = "core %.2fV" % S.volts_core; g.text(128 - g.width(a), 30, a)
     elif S.volts_sdram is not None:
         a = "RAM %.2fV" % S.volts_sdram; g.text(128 - g.width(a), 30, a)
     t = S.throttled
+    five = S.watts is None and not S.sensor           # (no reading of the 5V: say what the low-voltage alarm says)
     if t is None:
         msg, sub = "", ""
     elif t & 0x1:
-        msg, sub = "LOW VOLTAGE NOW!", "use a better power supply"
+        msg, sub = ("5V LOW NOW!" if five else "LOW VOLTAGE NOW!"), ("under 4.63V: better supply" if five else "use a better power supply")
     elif t & 0x6:
         msg, sub = "SLOWED DOWN NOW", "too hot" if t & 0x8 else "power or heat"
     elif t & 0x8:
         msg, sub = "SOFT TEMP LIMIT", "it's warm - cool it down"
     elif t & 0x10000:
-        msg, sub = "Power OK now", "voltage was low since boot"
+        msg, sub = ("5V OK now" if five else "Power OK now"), "it was low since boot"
     elif t & 0xE0000:
         msg, sub = "OK now", "was slowed down since boot"
     else:
-        msg, sub = "Power OK", "never low, never slowed"
+        msg, sub = ("5V supply OK" if five else "Power OK"), ("over 4.63V, never low" if five else "never low, never slowed")
+    if S.sensor and not (t and t & 0xF): sub = "measured (%s)" % S.sensor["name"]
     if t is not None and t & 0xF:                     # something wrong right now: say it in reverse
         g.box(0, 39, 128, 11); g.color = 0
         g.set_font("f6x10"); g.centre(48, msg); g.color = 1
@@ -1171,7 +1240,7 @@ class Carousel:
         if p == P_MSG: return S.unread > 0
         if p == P_SW: return bool(self.button) or self.sw_ms() > 0
         if p == P_SPEED: return S.cpu_mhz > 0
-        if p == P_POWER: return S.volts_core is not None or S.watts is not None
+        if p == P_POWER: return S.volts_core is not None or S.watts is not None or S.sensor is not None
         if p == P_CORES: return bool(S.cores)
         if p == P_NET: return len(S.rx_hist) > 2
         if p == P_TOPCPU: return S.procs > 0

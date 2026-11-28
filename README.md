@@ -10,7 +10,10 @@ The little 128×64 OLED that TidyOS and The Shelf use on the ESP32 boards, now o
 
 *The Pi's own pages:*
 - **CPU speed**: the speed right now against the speed this model runs at out of the box, with a mark at stock on the bar. It shows `OC 2000` if you've overclocked, plus the governor.
-- **Power & voltage**: CPU core and RAM voltage. On a Pi 5 or 500 it also shows the whole board's watts and the 5V input. It warns in big reversed letters when the voltage is low *right now* or the Pi is being slowed down, and it remembers if it happened since boot.
+- **Power & voltage**: how many watts the Pi is using, and whether its 5V supply is OK. It warns in big reversed letters when the voltage is low *right now* or the Pi is being slowed down, and it remembers if it happened since boot.
+  - **Pi 5 / 500:** the whole board's watts and the 5V input, measured by the Pi itself.
+  - **Pi 400 / 4:** these can't measure their own power, so it shows an **estimate** (marked ~ and "estimated"), worked out from how busy and fast the CPU is: about 2.7 W idle to about 6 W flat out on a Pi 400. Their only 5V reading is an alarm that trips below 4.63V, so it says **5V supply OK** or **5V LOW NOW!**.
+  - **Real measurements on a Pi 400:** add an **INA219** or **INA226** power sensor board (a few dollars) in the 5V line. Connect its VCC, GND, SDA and SCL to the same 4 pins as the screen (they share them), and the power going to the Pi through its VIN+ and VIN- terminals. Tidy OLED finds it by itself and shows the real volts, amps and watts. If your board's current-sense resistor isn't 0.1 ohm (marked R100), set `shunt_ohms` under `[power]` in the settings.
 - **Cores**: a load bar for each core, the load average, and RAM and swap bars.
 - **Network**: the last 60 seconds of download (filled) and upload (line), the speed now, and the totals since boot. **When there's a burst of traffic (over 500 KB/s by default), the screen jumps to this page by itself**, stays while it lasts, and carries on 5 seconds after it calms down.
 - **Top CPU / Top RAM**: the 3 busiest programs, like `top`. Programs with many processes (like Chromium) are added together, and Python or Node programs show their script's name.
