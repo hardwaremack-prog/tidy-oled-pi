@@ -153,7 +153,7 @@ No button? `sudo systemctl kill -s USR1 tidy-oled` goes to the next page, and `-
 OLEDs wear where pixels stay lit, so Tidy OLED looks after its screen. Everything here can be changed in the remote under **Screen settings** (brightness and dim sliders, dim after, turn off after, night mode and hours, pixel shift). Changes work straight away and are kept. They can also be set under `[care]` in the settings file:
 
 - **Pixel shift:** every 3 minutes the whole picture moves by 1 pixel, cycling through 4 positions, so the lines that never move don't always wear the same pixels. It's off during games, the terminal and the boot screens.
-- **Auto-dim:** after 5 minutes with nothing happening, the screen drops to low brightness. A button press, the remote, a key, a new message, music playing or a network burst brings full brightness straight back.
+- **Auto-dim:** after 5 minutes with nothing happening, the screen drops to low brightness. Any typing or mouse movement on the Pi, a button press, the remote, a new message, music playing or a network burst keeps it bright or brings full brightness straight back.
 - **Night mode:** dim from 11pm to 7am (any press brings it back to full brightness for a minute). Set `night = off` to turn the screen off at night instead (any press lights it for a minute), or `night = no` to leave it alone.
 - Lowering the everyday brightness (`contrast` under `[screen]`, for example 120 instead of 207) makes it last noticeably longer, and `sleep_minutes` turns it off completely after a while.
 

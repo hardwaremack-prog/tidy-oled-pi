@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.1"
+VERSION = "2.1.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1427,6 +1427,7 @@ def kbd_loop():
             except OSError:
                 devs.pop(d.path, None); continue
             for ev in evs:
+                if ev.type in (E.EV_KEY, E.EV_REL): TOUCH["t"] = ms()   # any typing or mouse: you're using it, so no dimming
                 if GAME["r"] is not None and info.get(d.path, {}).get("mouse"):
                     if ev.type == E.EV_REL and ev.code in (E.REL_X, E.REL_Y):
                         KEYS.nudge(ev.value if ev.code == E.REL_X else 0, ev.value if ev.code == E.REL_Y else 0)
