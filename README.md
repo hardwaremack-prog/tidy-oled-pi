@@ -110,6 +110,15 @@ A real bash shell on the little screen: 32 columns by 10 lines, with a blinking 
 
 ![More games](docs/games2.png)
 
+Every game opens on a **start screen**: a picture of the game, your best score, how to play, and the keys that work in every game. **Space** (or Enter or a click) starts it, and Esc goes back.
+
+![Start screens](docs/intros.png)
+
+**Keys in every game:**
+- **F6:** music play/pause. **F7:** next song. They work on whichever is on, MP3 or MIDI, and if nothing is playing yet F6 starts the music.
+- **+ / −:** the Pi's sound volume. The level shows on the screen.
+- **F8:** pause. **F9:** back to the menu.
+
 - **From the remote:** click a game. While that window is selected, play with **W A S D or the arrow keys**, **Space** (fire / drop / launch), **P** (pause) and **Esc** (back), or use the on-screen pad, which also works from a phone.
 - **With the Pi 400's own keyboard:** **Ctrl+Alt+G** opens the game menu on the screen, even with the remote closed. While the games are open, the keyboard is reserved for them, so W A S D doesn't type into other windows. Press **Esc** in the menu to give the keyboard back.
 - **Mouse:** in the remote, use the mouse (or a finger on a phone) right on the screen picture. The Pi's own mouse plays too; the desktop pointer freezes while the games are open and comes back when you leave.

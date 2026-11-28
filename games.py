@@ -514,7 +514,7 @@ class Runner:
         return None
 
     def edit_picture(self, px):                        # a saved drawing back into Doodle, to carry on with it
-        self.start("doodle"); self.game.snap(); self.game.px = bytearray(px); self.game.say("Opened in Doodle")
+        self.start("doodle", intro=False); self.game.snap(); self.game.px = bytearray(px); self.game.say("Opened in Doodle")
 
     def load(self):
         try:
@@ -532,10 +532,10 @@ class Runner:
     def name(self):
         return self.game.name if self.game and self.state != "menu" else None
 
-    def start(self, name):
+    def start(self, name, intro=True):
         cls = BY_NAME.get(name)
         if not cls: self.state = "menu"; return
-        self.sel = GAMES.index(cls); self.state = "play"; self.keys.clear()
+        self.sel = GAMES.index(cls); self.state = "intro" if intro else "play"; self.keys.clear(); self.intro_t = self.t
         if self.apps and len(self.stack) == 1:         # (opened from the remote: Esc comes back to the right folder)
             self.stack.append(["UTILITIES" if name == "doodle" else "GAMES",
                                self.apps.utilities if name == "doodle" else self.games_items, 0]); self.refresh()
@@ -569,6 +569,12 @@ class Runner:
                 elif a in ("quit", "left"):
                     if len(self.stack) == 1: return "exit"
                     self.stack.pop(); self.refresh(); return None
+        elif self.state == "intro":                    # the start screen: Space / Enter / a click to play
+            if typed and "\r" in typed: presses = presses + ["fire"]
+            if m["clicks"] and self.t - self.intro_t > 0.3: presses = presses + ["fire"]
+            if "quit" in presses: self.state = "menu"; self.refresh()
+            elif ("fire" in presses or "right" in presses) and self.t - self.intro_t > 0.3:
+                self.state = "play"; self.keys.clear()
         elif self.state == "play":
             if getattr(self.game, "pointer", False): m = self.pointer(m)
             if hasattr(self.game, "mouse"): presses = presses + self.game.mouse(m)
@@ -592,7 +598,7 @@ class Runner:
         elif self.state == "over":
             if m["clicks"] and self.t > 0.8: presses = presses + ["fire"]
             if self.t > 0.8:                           # (a moment, so a held fire key doesn't restart it)
-                if "fire" in presses: self.start(self.game.name)
+                if "fire" in presses: self.start(self.game.name, intro=False)
                 elif "quit" in presses: self.state = "menu"
         return None
 
@@ -648,6 +654,9 @@ class Runner:
             g.set_font("f4x6")
             g.centre(63, "W/S PICK  SPACE OPEN  ESC BACK" if len(self.stack) > 1 else "W/S PICK  SPACE OPEN  ESC CLOSE")
             return
+        if self.state == "intro":
+            from intro import draw_intro
+            draw_intro(g, self.game, self.best.get(self.game.name, 0), self.t - getattr(self, "intro_t", 0)); return
         self.game.draw(g, self.best.get(self.game.name, 0))
         if self.state == "play": self.draw_pointer(g)
         if self.state == "over" and getattr(self.game, "over_bar", False):
@@ -666,23 +675,21 @@ class Runner:
         if self.state == "paused":
             g.color = 0; g.box(28, 20, 72, 20); g.color = 1; g.frame(28, 20, 72, 20)
             g.set_font("helvB10"); g.centre(34, "PAUSED")
-        elif self.state == "over":
-            g.color = 0; g.box(14, 10, 100, 44); g.color = 1; g.frame(14, 10, 100, 44)
-            res = getattr(self.game, "result", None)
-            g.set_font("helvB10"); g.centre(25, res or "GAME OVER")
-            g.set_font("f6x10")
-            if res: g.centre(38, "WINS %d" % self.best.get(self.game.name, 0))
-            elif getattr(self.game, "why", ""): g.set_font("f4x6"); g.centre(34, self.game.why); g.set_font("f6x10"); g.centre(44, "SCORE %d" % self.game.score)
-            else: g.centre(38, "SCORE %d" % self.game.score)
+        elif self.state == "over":                     # a box in the blue part, clear of the yellow strip
+            g.color = 0; g.box(10, 0, 108, 48); g.color = 1; g.frame(10, 0, 108, 48)
+            res = getattr(self.game, "result", None); why = getattr(self.game, "why", "")
+            g.set_font("helvB10"); g.centre(13, res or "GAME OVER")
             g.set_font("f5x7")
-            if res: pass
-            elif self.new_best:
-                if int(self.t * 3) % 2: g.centre(52, "NEW BEST!")
-            elif not getattr(self.game, "why", ""):
-                g.centre(49, "BEST %d" % self.best.get(self.game.name, 0))
+            if res: g.centre(24, "WINS %d" % self.best.get(self.game.name, 0))
+            else:
+                if why: g.set_font("f4x6"); g.centre(21, why); g.set_font("f5x7")
+                g.centre(30 if why else 24, "SCORE %d" % self.game.score)
+                if self.new_best:
+                    if int(self.t * 3) % 2: g.centre(38 if why else 33, "NEW BEST!")
+                elif not why:
+                    g.centre(33, "BEST %d" % self.best.get(self.game.name, 0))
             if self.t > 0.8:
-                g.color = 0; g.box(0, 56, 128, 8); g.color = 1
-                g.set_font("f4x6"); g.centre(63, "SPACE AGAIN   ESC MENU")
+                g.set_font("f4x6"); g.centre(45, "SPACE AGAIN  ESC MENU")
 
 
 # the rest of the TidyOS Pro games, Chess and Doodle (games2.py)

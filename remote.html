@@ -324,6 +324,7 @@ async function pollState() {
       const gm = st.games.find(x => x.id === st.game);
       $('gname').textContent = st.game === 'menu' ? 'the apps menu' : st.game === 'picture' ? 'a picture' : (gm ? gm.title : st.game);
       $('b-gpause').textContent = st.game_state === 'paused' ? 'Resume' : 'Pause';
+      if (st.game_state === 'intro') $('gname').textContent += ' (press Space or Fire to start)';
     }
     const dd = st.game === 'doodle' && st.game_state !== 'menu';
     $('doodlebar').classList.toggle('hide', !dd);

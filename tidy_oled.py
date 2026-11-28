@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.4"
+VERSION = "2.5"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1454,6 +1454,46 @@ def save_kbd(on):
 KEYMAP = None
 
 
+# ---- music and volume keys (F6 / F7, Ctrl+Alt+M / N, + / -): whichever player is on, the Pi's own sound
+OVERLAY = {"text": "", "until": 0.0}                  # a short note over a game (volume, the song)
+
+
+def note(text, secs=1.6):
+    OVERLAY["text"] = text; OVERLAY["until"] = time.time() + secs
+
+
+def music(cmd):
+    mp, jb = MP3["p"], JB["j"]
+    if mp and mp.cur:                                 # an MP3 is on (playing or paused)
+        mp.toggle() if cmd == "toggle" else mp.next()
+        time.sleep(0.15); note(("PAUSED" if mp.paused else "PLAYING") if cmd == "toggle" else "NEXT: " + mp.now_name()[:20])
+    elif jb and (jb.playing or jb.files()):
+        jb.toggle() if cmd == "toggle" else jb.next()
+        time.sleep(0.2); note(("PAUSED" if jb.paused or not jb.playing else "PLAYING") if cmd == "toggle" else "NEXT: " + jb.now_name()[:20])
+    elif mp and mp.files():
+        mp.play(mp.files()[0]); note("PLAYING: " + mp.now_name()[:20])
+    else:
+        note("NO MUSIC YET")
+
+
+def volume(step):
+    """The Pi's own sound, up or down (PipeWire, PulseAudio or ALSA, whichever is there)."""
+    pct = None
+    if run(["which", "wpctl"]):
+        run(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "%d%%%s" % (abs(step), "+" if step > 0 else "-")])
+        m = re.search(r"([\d.]+)", run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]))
+        if m: pct = round(float(m.group(1)) * 100)
+    elif run(["which", "pactl"]):
+        run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", "%+d%%" % step])
+        m = re.search(r"(\d+)%", run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"]))
+        if m: pct = int(m.group(1))
+    else:
+        out = run(["amixer", "-M", "sset", "Master", "%d%%%s" % (abs(step), "+" if step > 0 else "-")])
+        m = re.search(r"\[(\d+)%\]", out)
+        if m: pct = int(m.group(1))
+    note("VOLUME %s" % ("%d%%" % pct if pct is not None else ("UP" if step > 0 else "DOWN")))
+
+
 def kbd_loop():
     global KEYMAP
     try:
@@ -1543,10 +1583,13 @@ def kbd_loop():
                         EV["game"] = "menu"; continue
                     if ev.value == 1 and ctrl and alt and ev.code == E.KEY_O:
                         EV["term"] = "toggle"; continue
-                    if ev.value == 1 and ctrl and alt and ev.code in (E.KEY_M, E.KEY_N) and JB["j"]:   # music: play/pause, next
-                        (JB["j"].toggle if ev.code == E.KEY_M else JB["j"].next)(); continue
-                    if GAME["r"] is not None and ev.code in (E.KEY_F6, E.KEY_F7) and JB["j"]:  # music in a game: F6 play/pause, F7 next
-                        if ev.value == 1: (JB["j"].toggle if ev.code == E.KEY_F6 else JB["j"].next)()
+                    if ev.value == 1 and ctrl and alt and ev.code in (E.KEY_M, E.KEY_N):   # music: play/pause, next
+                        music("toggle" if ev.code == E.KEY_M else "next"); continue
+                    if GAME["r"] is not None and ev.code in (E.KEY_F6, E.KEY_F7):  # music in a game: F6 play/pause, F7 next
+                        if ev.value == 1: music("toggle" if ev.code == E.KEY_F6 else "next")
+                        continue
+                    if GAME["r"] is not None and ev.code in (E.KEY_EQUAL, E.KEY_KPPLUS, E.KEY_MINUS, E.KEY_KPMINUS):
+                        if ev.value in (1, 2): volume(5 if ev.code in (E.KEY_EQUAL, E.KEY_KPPLUS) else -5)   # + / -: volume
                         continue
                     if ev.value == 1 and ev.code == E.KEY_CAPSLOCK:
                         caps = not caps; continue
@@ -2102,6 +2145,9 @@ def main():
                     GAME["r"] = None; KEYS.clear(); ctl.page_at = t; last_frame = 0
                 else:
                     GAME["r"].draw(g)
+                    if time.time() < OVERLAY["until"]:         # volume / song note, in the middle of the blue part
+                        g.set_font("f5x7"); w = min(124, g.width(OVERLAY["text"]) + 8); x = (128 - w) // 2
+                        g.color = 0; g.box(x, 17, w, 13); g.color = 1; g.frame(x, 17, w, 13); g.fit(x + 4, 27, OVERLAY["text"], x + w - 2)
                     fb = bytes(g.to_ssd1306()); LIVE["frame"] = fb; LIVE["n"] += 1; LIVE["asleep"] = False
                     if scr:
                         try: scr.show(fb)
