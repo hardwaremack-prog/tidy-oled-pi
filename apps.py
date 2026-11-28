@@ -1,5 +1,5 @@
 # Tidy OLED apps menu (Ctrl+Alt+A): folders of Games, Utilities, MP3, MIDI and Pictures (the Doodle drawings).
-import os, re, signal, shutil, struct, subprocess, threading, time, zlib
+import base64, os, re, sys, signal, shutil, struct, subprocess, threading, time, zlib
 
 MP3_EXTS = (".mp3",)
 
@@ -105,13 +105,118 @@ class Mp3Player:
         p = os.path.realpath(os.path.join(self.folder, rel))
         return p if p.startswith(os.path.realpath(self.folder) + os.sep) and os.path.isfile(p) else None
 
+    def info(self):                                   # tags and album art of the song that's on (looked up once per song)
+        c = self.cur
+        if not c: return {}
+        try: key = "%s|%d" % (c, os.path.getmtime(c))
+        except OSError: key = c
+        if getattr(self, "_info_key", None) != key:
+            t = tags_of(c); data, mime = art_of(c)
+            self._info = dict(t, art=bool(data), art_id=str(abs(hash(key)) % 10 ** 9)); self._art = (data, mime)
+            self._info_key = key
+        return self._info
+
+    def art(self):
+        self.info(); return getattr(self, "_art", (None, None))
+
     def state(self):
-        return {"cur": self.rel(self.cur) if self.cur else None, "kind": kind_of(self.cur) if self.cur else None,
+        return {"cur": self.rel(self.cur) if self.cur else None, "tags": self.info(), "kind": kind_of(self.cur) if self.cur else None,
                 "name": short(os.path.splitext(os.path.basename(self.cur))[0], 60) if self.cur else "", "paused": self.paused,
                 "playing": bool(self.cur and self.proc), "err": self.err, "folder": self.folder,
                 "mp3s": len(self.files("mp3")), "opus": len(self.files("opus")),
                 "can_play_opus": bool(shutil.which("ffplay") or shutil.which("mpv") or shutil.which("cvlc")),
                 "can_convert": bool(shutil.which("ffmpeg")), "conv": self.conv.state()}
+
+
+# ---------------------------------------------------------------------- song tags and album art
+try:
+    import mutagen
+    from mutagen.flac import Picture
+except ImportError:
+    mutagen = None
+
+COVERS = ("cover.jpg", "folder.jpg", "front.jpg", "album.jpg", "cover.png", "folder.png", "front.png")
+
+
+def _mime(data):
+    return "image/png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+
+
+def art_of(path):
+    """The album art of a song: (bytes, mime), or (None, None). Looks inside the file, then for cover.jpg beside it."""
+    if mutagen:
+        try:
+            f = mutagen.File(path); t = f.tags if f else None
+            if t is not None:
+                if hasattr(t, "getall"):                                    # MP3: ID3 APIC frames, the front cover first
+                    pics = t.getall("APIC")
+                    if pics:
+                        p = next((x for x in pics if x.type == 3), pics[0])
+                        return p.data, p.mime if "/" in (p.mime or "") else _mime(p.data)
+                for b in (t.get("metadata_block_picture") or []):          # Opus / Ogg
+                    try:
+                        p = Picture(base64.b64decode(b))
+                        if p.data: return p.data, p.mime or _mime(p.data)
+                    except Exception: pass
+            if getattr(f, "pictures", None):                                 # FLAC
+                return f.pictures[0].data, f.pictures[0].mime
+        except Exception:
+            pass
+    if shutil.which("ffmpeg"):                                              # no mutagen: ffmpeg can pull it out
+        try:
+            r = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", path, "-an", "-map", "0:v:0?",
+                                "-frames:v", "1", "-c:v", "copy", "-f", "image2pipe", "-"], capture_output=True, timeout=20)
+            if r.returncode == 0 and len(r.stdout) > 100: return r.stdout, _mime(r.stdout)
+        except Exception:
+            pass
+    d = os.path.dirname(path)
+    try: names = {n.lower(): n for n in os.listdir(d)}
+    except OSError: names = {}
+    for c in COVERS:
+        if c in names:
+            try:
+                with open(os.path.join(d, names[c]), "rb") as fh: data = fh.read(8 * 1048576)
+                return data, _mime(data)
+            except OSError: pass
+    return None, None
+
+
+def tags_of(path):
+    """Title, artist and album of a song (empty if it has none)."""
+    out = {"title": "", "artist": "", "album": ""}
+    if not mutagen: return out
+    try:
+        f = mutagen.File(path, easy=True)
+        if f and f.tags:
+            for k in out: out[k] = short((f.tags.get(k) or [""])[0], 80)
+    except Exception:
+        pass
+    return out
+
+
+def smaller_art(data):
+    """Big pictures are shrunk to 600 px so the art doesn't take up more room than the song."""
+    if len(data) < 250000 or not shutil.which("ffmpeg"): return data, _mime(data)
+    try:
+        r = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "image2pipe", "-i", "-",
+                            "-vf", "scale='min(600,iw)':-2", "-q:v", "4", "-f", "image2pipe", "-c:v", "mjpeg", "-"],
+                           input=data, capture_output=True, timeout=30)
+        if r.returncode == 0 and 100 < len(r.stdout) < len(data): return r.stdout, "image/jpeg"
+    except Exception:
+        pass
+    return data, _mime(data)
+
+
+def put_art(opus_path, data, mime):
+    """Album art into an Opus file (a METADATA_BLOCK_PICTURE tag, the way Opus players look for it)."""
+    if not mutagen or not data: return False
+    p = Picture(); p.type = 3; p.mime = mime; p.desc = "Cover (front)"; p.data = data
+    f = mutagen.File(opus_path)
+    if f is None: return False
+    if f.tags is None: f.add_tags()
+    f.tags["metadata_block_picture"] = [base64.b64encode(p.write()).decode("ascii")]
+    f.save()
+    return True
 
 
 QUALITY = {"24k": "Tiny: 24 kbps, mono", "32k": "Small: 32 kbps", "48k": "Medium: 48 kbps", "64k": "Good: 64 kbps",
@@ -164,6 +269,11 @@ class Converter:
         r = subprocess.run(args + ["-f", "opus", dst], capture_output=True, text=True, timeout=1800)
         if r.returncode != 0 or not os.path.exists(dst) or os.path.getsize(dst) < 1024:
             raise RuntimeError((r.stderr.strip().splitlines() or ["ffmpeg failed"])[-1][:80])
+        # the tags (title, artist, album, track, year...) come across with -map_metadata; the album art doesn't, so:
+        data, mime = art_of(src)
+        if data:
+            try: put_art(dst, *smaller_art(data))
+            except Exception as e: print("[tidy-oled] album art not kept for %s (%s)" % (src, e), file=sys.stderr)
 
     def same_length(self, a, b):
         x, y = self.seconds(a), self.seconds(b)

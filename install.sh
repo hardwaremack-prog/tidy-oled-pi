@@ -20,8 +20,8 @@ echo "== Installing what it needs"
 APT="apt-get -o DPkg::Lock::Timeout=300"
 if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; then echo "   (waiting for another install / update to finish...)"; fi
 $APT update -qq || true
-$APT install -y i2c-tools python3-smbus2 python3-gpiozero python3-evdev python3-pyte playerctl mpg123 ffmpeg || \
-  { $APT install -y i2c-tools python3-pip python3-gpiozero python3-evdev playerctl; pip3 install --break-system-packages smbus2 pyte; }
+$APT install -y i2c-tools python3-smbus2 python3-gpiozero python3-evdev python3-pyte playerctl mpg123 ffmpeg python3-mutagen || \
+  { $APT install -y i2c-tools python3-pip python3-gpiozero python3-evdev playerctl; pip3 install --break-system-packages smbus2 pyte mutagen; }
 
 # the MIDI jukebox in the remote: FluidSynth and a General MIDI sound font (on its own, so the rest still installs)
 $APT install -y fluidsynth fluid-soundfont-gm || echo "   (couldn't install FluidSynth - the music player needs it: sudo apt install fluidsynth fluid-soundfont-gm)"

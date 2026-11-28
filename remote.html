@@ -79,6 +79,22 @@
   .mnow small { color:var(--mute); font-variant-numeric:tabular-nums; }
   .vol { display:flex; align-items:center; gap:8px; margin-top:8px; font-size:13px; color:var(--mute); }
   .vol input { flex:1; accent-color:var(--acc); }
+  body.nb { padding-bottom:78px; }
+  #nowbar { position:fixed; left:0; right:0; bottom:0; z-index:20; display:flex; align-items:center; gap:8px; padding:8px 10px;
+    background:var(--card); border-top:1px solid var(--line); box-shadow:0 -4px 14px rgba(0,0,0,.08); }
+  #nowbar.hide { display:none; }
+  #nowbar .art { width:56px; height:56px; flex:none; border-radius:8px; overflow:hidden; background:var(--accbg); color:var(--acc);
+    display:flex; align-items:center; justify-content:center; font-size:26px; cursor:zoom-in; }
+  #nowbar .art img { width:100%; height:100%; object-fit:cover; display:none; }
+  #nowbar .art.has img { display:block; } #nowbar .art.has span { display:none; }
+  .nbtxt { flex:1; min-width:0; display:flex; flex-direction:column; }
+  .nbtxt b, .nbtxt small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .nbtxt small { color:var(--mute); font-size:12px; }
+  #nowbar button { flex:none; width:44px; padding:8px 0; }
+  #bigart { position:fixed; inset:0; z-index:30; background:rgba(0,0,0,.82); display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:10px; cursor:zoom-out; color:#fff; text-align:center; padding:16px; }
+  #bigart.hide { display:none; }
+  #bigart img { max-width:92vw; max-height:78vh; border-radius:10px; box-shadow:0 8px 30px rgba(0,0,0,.5); }
   .seg { position:relative; display:flex; background:var(--chip); border-radius:10px; padding:3px; margin-bottom:10px; }
   .seg i { position:absolute; top:3px; bottom:3px; left:3px; width:calc((100% - 6px) / 3); border-radius:8px; background:var(--acc); transition:transform .22s ease; }
   .seg button { position:relative; flex:1; background:none; border:none; box-shadow:none; font-weight:700; letter-spacing:.5px; color:var(--mute); padding:7px 0; }
@@ -261,6 +277,14 @@
     <div id="upd"></div>
   </div>
 </main>
+<div id="nowbar" class="hide">
+  <div class="art" id="nb-art" title="Show the album art bigger"><span>&#9835;</span><img id="nb-img" alt=""></div>
+  <div class="nbtxt"><b id="nb-title"></b><small id="nb-sub"></small></div>
+  <button id="nb-prev" title="Previous song">&#9198;</button>
+  <button id="nb-play" title="Play / pause">&#10074;&#10074;</button>
+  <button id="nb-next" title="Next song">&#9197;</button>
+</div>
+<div id="bigart" class="hide" title="Close"><img id="bigimg" alt="Album art"><div id="bigcap"></div></div>
 <script>
 const $ = id => document.getElementById(id);
 const cv = $('scr'), cx = cv.getContext('2d');
@@ -385,6 +409,7 @@ async function pollState() {
     kh.classList.toggle('bad', st.kbd_ok === false || !!(st.kbd && st.kbd_err));
     if (st.midi) drawMidi(st.midi);
     if (st.audio) drawAudio(st.audio);
+    drawNow();
     $('c-midi').classList.toggle('hide', !st.midi && !st.audio);
   } catch (e) {}
 }
@@ -661,6 +686,33 @@ async function uploadAudio(list) {
 $('adrop').onclick = () => $('afile').click();
 $('afile').onchange = e => { if (e.target.files.length) uploadAudio(e.target.files); e.target.value = ''; };
 setTab(mtab);
+
+// ---- the now-playing bar at the bottom: album art, the song, and play / pause / next for whatever is on
+let artId = '';
+function drawNow() {
+  const a = st.audio, m = st.midi, bar = $('nowbar');
+  let on = null;
+  if (a && a.playing) {
+    const t = a.tags || {};
+    on = { title: t.title || a.name, sub: [t.artist, t.album].filter(Boolean).join(' \u00b7 ') || a.kind.toUpperCase(),
+           paused: a.paused, art: t.art ? t.art_id : '' };
+  } else if (m && m.playing) on = { title: m.name, sub: 'MIDI', paused: m.paused, art: '' };
+  bar.classList.toggle('hide', !on); document.body.classList.toggle('nb', !!on);
+  if (!on) { $('bigart').classList.add('hide'); return; }
+  $('nb-title').textContent = on.title; $('nb-sub').textContent = (on.paused ? 'Paused \u00b7 ' : '') + on.sub;
+  $('nb-play').innerHTML = on.paused ? '&#9654;' : '&#10074;&#10074;';
+  if (on.art !== artId) {
+    artId = on.art; const box = $('nb-art');
+    if (on.art) { $('nb-img').src = $('bigimg').src = '/audio/art?k=' + on.art; box.classList.add('has'); }
+    else { box.classList.remove('has'); $('nb-img').removeAttribute('src'); $('bigart').classList.add('hide'); }
+  }
+  $('bigcap').textContent = on.title + (on.sub ? ' \u2014 ' + on.sub : '');
+}
+function musicDo(d) { fetch('/cmd?c=music&do=' + d, { method: 'POST' }).catch(() => {}).finally(() => setTimeout(pollState, 200)); }
+$('nb-play').onclick = () => musicDo('toggle'); $('nb-next').onclick = () => musicDo('next'); $('nb-prev').onclick = () => musicDo('prev');
+$('nb-art').onclick = () => { if ($('nb-art').classList.contains('has')) $('bigart').classList.remove('hide'); };
+$('bigart').onclick = () => $('bigart').classList.add('hide');
+$('nb-img').onerror = () => $('nb-art').classList.remove('has');
 
 // ---- screen settings
 function setv(k, v) { fetch('/cmd?c=set&k=' + k + '&v=' + encodeURIComponent(v), { method: 'POST' }).catch(() => {}); }

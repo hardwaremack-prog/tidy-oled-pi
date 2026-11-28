@@ -183,9 +183,16 @@ The switch at the top of the box slides between **MIDI**, **MP3** and **OPUS**. 
 Small still sounds good on speakers and headphones; pick Good or Best if you listen closely. A bar shows how far along it is, and **Stop** stops after the current song.
 
 - Tick **Delete the MP3 after converting (saves space)** to remove each MP3 once its Opus copy is done. An MP3 is only deleted after the Opus file has been checked to play for the same length, and the song that's playing is kept. Deleted MP3s can't be brought back, so the remote asks first.
+- The song's tags (title, artist, album, track number, year) and its **album art** go into the Opus file too. Very big pictures are shrunk to 600 px so the art doesn't take up more room than the song.
 - MP3s that already have an Opus copy are skipped (or, with the box ticked, just tidied away).
 - **Make the Opus files smaller** (in the OPUS view) re-squeezes Opus files that are bigger than the size you picked, for example ones made at a bigger size before. Each one is only replaced if the new file is smaller and plays for the same length.
 - It uses `ffmpeg`, which the installer adds. The size it starts on is `opus_bitrate` under `[mp3]` in `/etc/tidy-oled.ini`.
+
+### Now playing bar and Bluetooth speaker buttons
+
+While any music plays (MIDI, MP3 or Opus), a bar sits at the bottom of the remote with the song's **album art**, title, artist and album, plus back, play / pause and next buttons. Click the art to see it big. The art comes from inside the song, or from a `cover.jpg` / `folder.jpg` beside it.
+
+The **play / pause, next and back buttons on a Bluetooth speaker or headphones** work too, for MIDI, MP3 and Opus (so do the media keys on a keyboard that has them). The Pi's Bluetooth turns those buttons into a small input device, and Tidy OLED listens to it. Pair and connect the speaker with **F4**. If the buttons do nothing, turn the speaker off and on again so it reconnects after Tidy OLED has started.
 
 ## Bluetooth on the screen (F4)
 

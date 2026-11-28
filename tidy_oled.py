@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.6.1"
+VERSION = "2.7"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1465,12 +1465,17 @@ def note(text, secs=1.6):
 
 
 def music(cmd):
+    """play/pause ("toggle"), "next", "prev" or "stop" on whatever music is on: MP3 / Opus first, then MIDI."""
     mp, jb = MP3["p"], JB["j"]
-    if mp and mp.cur:                                 # an MP3 is on (playing or paused)
-        mp.toggle() if cmd == "toggle" else mp.next()
+    if cmd == "stop":
+        if mp and mp.cur: mp.stop()
+        if jb and jb.playing: jb.stop()
+        note("MUSIC STOPPED"); return
+    if mp and mp.cur:                                 # an MP3 / Opus is on (playing or paused)
+        mp.toggle() if cmd == "toggle" else mp.next(-1 if cmd == "prev" else 1)
         time.sleep(0.15); note(("PAUSED" if mp.paused else "PLAYING") if cmd == "toggle" else "NEXT: " + mp.now_name()[:20])
     elif jb and (jb.playing or jb.files()):
-        jb.toggle() if cmd == "toggle" else jb.next()
+        jb.toggle() if cmd == "toggle" else jb.prev() if cmd == "prev" else jb.next()
         time.sleep(0.2); note(("PAUSED" if jb.paused or not jb.playing else "PLAYING") if cmd == "toggle" else "NEXT: " + jb.now_name()[:20])
     elif mp and (mp.files("mp3") or mp.files("opus")):
         mp.play((mp.files("mp3") or mp.files("opus"))[0]); note("PLAYING: " + mp.now_name()[:20])
@@ -1519,6 +1524,9 @@ def volume(step):
     note("VOLUME %s" % ("%d%%" % pct if pct is not None else ("UP" if step > 0 else "DOWN")))
 
 
+MEDIA_KEYS = {}                                       # filled in once evdev is loaded (see kbd_loop)
+
+
 def kbd_loop():
     global KEYMAP
     try:
@@ -1531,6 +1539,10 @@ def kbd_loop():
               E.KEY_P: "pause", E.KEY_ESC: "quit", E.KEY_Q: "quit"}
     CTRL = (E.KEY_LEFTCTRL, E.KEY_RIGHTCTRL); ALT = (E.KEY_LEFTALT, E.KEY_RIGHTALT)
     SHIFT = (E.KEY_LEFTSHIFT, E.KEY_RIGHTSHIFT)
+    # a speaker sends "play" or "pause" by what it thinks is going on, which can be out of step, so both toggle
+    MEDIA_KEYS.update({E.KEY_PLAYPAUSE: "toggle", E.KEY_PLAYCD: "toggle", E.KEY_PAUSECD: "toggle", E.KEY_PLAY: "toggle",
+                       E.KEY_NEXTSONG: "next", E.KEY_PREVIOUSSONG: "prev", E.KEY_STOPCD: "stop",
+                       E.KEY_FASTFORWARD: "next", E.KEY_REWIND: "prev"})
     devs = {}; info = {}; grabbed = False; scan_at = 0; mods = set(); caps = False
     try: table = SV.keytable()
     except Exception: table = {}
@@ -1552,7 +1564,10 @@ def kbd_loop():
                             caps = d.capabilities(); keys = caps.get(E.EV_KEY, []); rel = caps.get(E.EV_REL, [])
                             kb = E.KEY_A in keys and E.KEY_SPACE in keys           # a keyboard
                             mo = E.REL_X in rel and E.BTN_LEFT in keys             # a mouse
-                            if kb or mo: devs[path] = d; info[path] = {"kbd": kb, "mouse": mo, "grabbed": False}
+                            # media buttons: a Bluetooth speaker or headphones (BlueZ turns their play / pause / next
+                            # buttons into a little "(AVRCP)" input device), or a keyboard's media keys
+                            md = any(k in keys for k in MEDIA_KEYS)
+                            if kb or mo or md: devs[path] = d; info[path] = {"kbd": kb, "mouse": mo, "grabbed": False}
                             else: d.close()
                         except OSError: pass
                     KBD["err"] = "" if any(i["kbd"] for p_, i in info.items() if p_ in devs) else "no keyboard found (is this user in the input group? reboot after installing)"
@@ -1598,6 +1613,9 @@ def kbd_loop():
                             if ev.value in (0, 1): KEYS.button((2 if ev.code == E.BTN_RIGHT else 1) if ev.value else 0)
                             continue
                     if ev.type != E.EV_KEY: continue
+                    if ev.code in MEDIA_KEYS:                    # a speaker's / keyboard's play, pause, next, back, stop
+                        if ev.value == 1: TOUCH["t"] = ms(); threading.Thread(target=music, args=(MEDIA_KEYS[ev.code],), daemon=True).start()
+                        continue
                     if GAME["r"] is not None or TERM["t"] is not None: TOUCH["t"] = ms()
                     if ev.code in CTRL + ALT + SHIFT:
                         (mods.add if ev.value else mods.discard)(ev.code); continue
@@ -1784,6 +1802,12 @@ def remote_server():
                                            "f": base64.b64encode(LIVE["frame"]).decode()}))
             elif u.path == "/state":
                 self.send(200, json.dumps(remote_state(self.local())))
+            elif u.path == "/audio/art":              # the album art of the song that's on
+                data, mime = MP3["p"].art() if MP3["p"] else (None, None)
+                if not data: return self.send(404, '{"error":"no art"}')
+                self.send_response(200); self.send_header("Content-Type", mime or "image/jpeg")
+                self.send_header("Content-Length", str(len(data))); self.send_header("Cache-Control", "max-age=3600")
+                self.end_headers(); self.wfile.write(data)
             elif u.path == "/audio/list":             # the MP3s or the Opus files, for the remote's list
                 mp = MP3["p"]; kind = (parse_qs(u.query).get("kind") or ["mp3"])[0]
                 if not mp or kind not in APPS_MOD.KINDS: return self.send(200, "[]")
@@ -1898,6 +1922,8 @@ def remote_server():
                     if k in SV.NAMED: TERM["t"].write(("\x1b" if alt else "") + SV.NAMED[k])
                     elif len(k) == 1: TERM["t"].write(SV.chord(k, ctrl, alt))
                     else: TERM["t"].write(k.replace("\r\n", "\r").replace("\n", "\r"))   # pasted text
+            elif c == "music" and (q.get("do") or [""])[0] in ("toggle", "next", "prev", "stop"):   # whatever is on
+                music(q["do"][0])
             elif c == "audio" and MP3["p"]:           # MP3 / Opus: play, convert, the Pi's volume
                 mp = MP3["p"]; do = (q.get("do") or [""])[0]; f = (q.get("f") or [""])[0]
                 if do == "play":
