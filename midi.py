@@ -214,6 +214,13 @@ class Jukebox:
         self._closeerr()
 
     @staticmethod
+    def _first_on_cpu():                # the music gets the CPU before the games and the desktop (if allowed)
+        try: os.sched_setscheduler(0, os.SCHED_RR, os.sched_param(40))
+        except (OSError, AttributeError):
+            try: os.nice(-5)
+            except OSError: pass
+
+    @staticmethod
     def _sig(p, sg):                    # (its own process group: FluidSynth and anything it started)
         try: os.killpg(p.pid, sg)
         except OSError:
@@ -233,12 +240,15 @@ class Jukebox:
             self.err = why; self.playing = False; return
         path = os.path.join(self.folder, self.cur)
         gain = 0.6 if self.driver == "pulseaudio" else round(0.9 * self.vol / 100, 2)
-        cmd = ["fluidsynth", "-ni", "-q", "-a", self.driver, "-g", str(gain), "-z", "1024", "-c", "8",
+        # smooth over choppy: bigger sound buffers (fine for music), 48 kHz like the desktop's sound server (no
+        # resampling), chorus off and fewer voices (less work), two cores, and first call on the CPU (below)
+        cmd = ["fluidsynth", "-ni", "-q", "-a", self.driver, "-g", str(gain), "-r", "48000", "-z", "2048", "-c", "8",
+               "-C", "0", "-o", "synth.polyphony=128", "-o", "synth.cpu-cores=2", "-o", "audio.realtime-prio=60",
                "-o", "player.reset-synth=1", sf, path]
         self.errf = tempfile.TemporaryFile()
         try:
             self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self.errf,
-                                         start_new_session=True)
+                                         start_new_session=True, preexec_fn=self._first_on_cpu)
         except OSError as e:
             self.err = str(e); self.playing = False; self._closeerr(); return
         self.started = time.time(); self.paused_total = 0.0; self.vol_done = None; self.vol_tries = 0

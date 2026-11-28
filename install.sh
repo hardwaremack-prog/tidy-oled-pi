@@ -55,6 +55,9 @@ Before=basic.target
 User=$RUN_USER
 SupplementaryGroups=i2c gpio video input systemd-journal bluetooth
 Environment=XDG_RUNTIME_DIR=/run/user/$RUN_UID
+# the MIDI player may run its sound at real-time priority, so a busy moment doesn't make the music stutter
+LimitRTPRIO=60
+LimitNICE=-5
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$RUN_UID/bus
 ExecStart=/usr/bin/python3 /opt/tidy-oled/tidy_oled.py
 Restart=always
