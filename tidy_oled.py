@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.3.1"
+VERSION = "2.3.2"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -53,7 +53,7 @@ def ms():
 
 # ====================================================================== settings
 CFG = configparser.ConfigParser()
-CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "flip": "no", "contrast": "207",
+CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "flip": "no", "contrast": "255",
                           "sleep_minutes": "0", "button_gpio": "17"},
                "place": {"latitude": "", "longitude": "", "city": ""},
                "shelf": {"url": "http://127.0.0.1:8080"},
@@ -63,7 +63,7 @@ CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "f
                "midi": {"folder": "~/Music/MIDI", "soundfont": ""},
                "mp3": {"folder": "~/Music"},
                "update": {"repo": "https://github.com/hardwaremack-prog/tidy-oled-pi", "branch": "main"},
-               "care": {"pixel_shift": "yes", "shift_minutes": "3", "dim_minutes": "5", "dim_contrast": "30",
+               "care": {"pixel_shift": "yes", "shift_minutes": "3", "dim_minutes": "5", "dim_contrast": "30", "day_dim_contrast": "140",
                         "night": "dim", "night_start": "23:00", "night_end": "07:00"}})
 for p in ("/etc/tidy-oled.ini", os.path.join(HERE, "tidy-oled.ini")):
     CFG.read(p)
@@ -1326,6 +1326,7 @@ def load_settings():
     SET.update(contrast=max(0, min(255, int(CFG["screen"]["contrast"]))),
                sleep_minutes=float(CFG["screen"]["sleep_minutes"] or 0),
                dim_minutes=float(c["dim_minutes"] or 0), dim_contrast=max(0, min(255, int(c["dim_contrast"] or 30))),
+               day_dim_contrast=max(0, min(255, int(c["day_dim_contrast"] or 140))),
                night=c["night"].strip().lower(), night_start=c["night_start"].strip(), night_end=c["night_end"].strip(),
                pixel_shift=c.getboolean("pixel_shift"), shift_minutes=max(1.0, float(c["shift_minutes"] or 3)))
     for k, v in load_state().get("settings", {}).items():   # what was changed in the remote wins
@@ -1335,7 +1336,7 @@ def load_settings():
 def change_setting(k, v):
     """From the remote: checked, applied at once, and kept."""
     try:
-        if k in ("contrast", "dim_contrast"): v = max(0, min(255, int(float(v))))
+        if k in ("contrast", "dim_contrast", "day_dim_contrast"): v = max(0, min(255, int(float(v))))
         elif k in ("sleep_minutes", "dim_minutes"): v = max(0.0, min(1440.0, float(v)))
         elif k == "night":
             v = str(v).lower()
@@ -1353,7 +1354,7 @@ def change_setting(k, v):
         os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
         with open(STATE_PATH, "w") as f: json.dump(d, f)
     except OSError: pass
-    if k in ("contrast", "dim_contrast"):                   # show it on the screen for a moment
+    if k in ("contrast", "dim_contrast", "day_dim_contrast"):   # show it on the screen for a moment
         PREVIEW["level"] = v; PREVIEW["until"] = ms() + 2500
     return True
 MODE = {"m": None}                                    # boot / ready / shutdown, for the remote
@@ -1897,7 +1898,8 @@ def main():
         CARE["dim"] = bool(dim)
         if scr:
             try:
-                lvl = SET["dim_contrast"] if dim else SET["contrast"]
+                # idle in the daytime: only a little dimmer; the low level is for the night
+                lvl = (SET["dim_contrast"] if night else SET["day_dim_contrast"]) if dim else SET["contrast"]
                 if PREVIEW["level"] is not None and t < PREVIEW["until"]: lvl = PREVIEW["level"]
                 scr.set_level(lvl)
                 scr.shift = SHIFTS[int(time.time() // (SET["shift_minutes"] * 60)) % 4] if SET["pixel_shift"] and not busy else (0, 0)

@@ -33,6 +33,7 @@ mkdir -p /opt/tidy-oled
 cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/games2.py" "$SRC/gamekit.py" "$SRC/apps.py" "$SRC/sysview.py" "$SRC/btview.py" "$SRC/midi.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" "$SRC/tidy-oled-apps.sh" "$SRC/tidy-oled-apps.svg" /opt/tidy-oled/
 chmod +x /opt/tidy-oled/tidy-oled-remote.sh /opt/tidy-oled/tidy-oled-apps.sh
 [ -f /etc/tidy-oled.ini ] || cp "$SRC/tidy-oled.ini" /etc/tidy-oled.ini
+sed -i 's/^contrast = 207$/contrast = 255/' /etc/tidy-oled.ini     # (the old default brightness: up to full)
 usermod -aG i2c,gpio,video,input,systemd-journal,bluetooth "$RUN_USER" || true
 
 # the remote's Update button: Tidy OLED may run the updater (and only that) as root

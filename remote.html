@@ -205,7 +205,8 @@
       <summary>Screen settings</summary>
       <div class="set">
         <label for="s-contrast">Brightness</label><input type="range" id="s-contrast" min="1" max="255"><output id="o-contrast"></output>
-        <label for="s-dim_contrast">Dim to</label><input type="range" id="s-dim_contrast" min="0" max="120"><output id="o-dim_contrast"></output>
+        <label for="s-day_dim_contrast">Dim to (day)</label><input type="range" id="s-day_dim_contrast" min="10" max="255"><output id="o-day_dim_contrast"></output>
+        <label for="s-dim_contrast">Night level</label><input type="range" id="s-dim_contrast" min="0" max="120"><output id="o-dim_contrast"></output>
         <label for="s-dim_minutes">Dim after</label>
         <div class="wide"><select id="s-dim_minutes"><option value="0">never</option><option value="1">1 minute</option><option value="2">2 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="30">30 minutes</option></select></div>
         <label for="s-sleep_minutes">Turn off after</label>
@@ -530,7 +531,7 @@ function fillSettings(S) {
     const o = $('o-' + k); if (o) o.textContent = S[k];
   }
 }
-['contrast', 'dim_contrast'].forEach(k => {
+['contrast', 'dim_contrast', 'day_dim_contrast'].forEach(k => {
   const el = $('s-' + k); let at = 0;
   el.addEventListener('input', () => { $('o-' + k).textContent = el.value; if (Date.now() - at > 150) { at = Date.now(); setv(k, el.value); } });
   el.addEventListener('change', () => setv(k, el.value));
