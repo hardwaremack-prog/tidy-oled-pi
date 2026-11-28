@@ -71,6 +71,7 @@ It starts by itself at every boot. To check that the screen is seen, run `i2cdet
 - **Games:** all the games, with your best scores.
 - **Utilities:** Doodle, Terminal, Bluetooth, Stopwatch, Screen off, and Back to the pages.
 - **MP3:** the MP3s in your Music folder, including its sub-folders. Pick one to play it, and it goes on to the next when it ends. Pause and Stop sit at the top while one plays, a note marks the song that's playing, and it shows on the Now Playing page too.
+- **OPUS:** the same for your Opus files (`.opus`).
 - **MIDI:** the songs in the MIDI player. Pick one to play it.
 - **Pictures:** your Doodle drawings, newest first. Open one to see it full screen, use left/right for the others, and press **E** (or Space) to open it in Doodle and keep drawing.
 
@@ -90,7 +91,7 @@ The installer puts two icons on the desktop and in the menu (Accessories / Syste
 - **Screen settings**: brightness, dim level, dim after, turn off after, night mode and hours, pixel shift
 - **Check for updates** at the bottom: shows what's new, and **Update now** downloads and installs the newest version from GitHub. Progress shows on the remote and on the OLED, and Tidy OLED restarts on the new version by itself. (The installer lets Tidy OLED run only its own updater as administrator, so this needs no password.)
 - **Stopwatch start / stop / reset** when you're on the stopwatch page, so you don't need a button for it
-- **Music while you play**: drop MIDI files in and they play one after another (see below)
+- **Music while you play**: a **MIDI | MP3 | OPUS** switch; drop files in and they play one after another, and MP3s can be turned into Opus (see below)
 - **Games**, the **Terminal** and the **Pi keyboard** switch (see below)
 
 It works even before the screen is wired up. The remote shows "no screen found – mirror only", and the screen is picked up by itself once it's connected. To use the remote from your phone too, set `listen = 0.0.0.0` under `[remote]` in the settings, then open `http://<pi name>.local:8099`.
@@ -164,6 +165,16 @@ The remote has a **Music while you play** box. Drag MIDI files (`.mid`, `.midi`,
 - **In a game:** **F6** (Fn+6) play / pause, **F7** (Fn+7) next song. **Anywhere:** **Ctrl+Alt+M** play / pause, **Ctrl+Alt+N** next song.
 - The song name shows on the OLED's **Now playing** page.
 - The songs are kept in `~/Music/MIDI`, so you can copy files in there too. You can change the folder and sound font under `[midi]` in `/etc/tidy-oled.ini`.
+
+### MP3 and Opus
+
+The switch at the top of the box slides between **MIDI**, **MP3** and **OPUS**. MP3 and OPUS list the files in your `~/Music` folder (and its sub-folders) with their sizes. Click one to play it; it goes on to the next by itself. Drop `.mp3` or `.opus` files on the window to add them to `~/Music`. The **Volume** slider here is the Pi's own volume. Only one kind plays at a time: starting an MP3 stops the MIDI song, and the other way round.
+
+**Convert to Opus** (in the MP3 view) turns every MP3 into an Opus file next to it, at 96 kbps, which sounds the same at roughly half the size. A bar shows how far along it is, and **Stop converting** stops after the current song.
+
+- Tick **Delete the MP3 after converting (saves space)** to remove each MP3 once its Opus copy is done. An MP3 is only deleted after the Opus file has been checked to play for the same length, and the song that's playing is kept. Deleted MP3s can't be brought back, so the remote asks first.
+- MP3s that already have an Opus copy are skipped (or, with the box ticked, just tidied away).
+- It uses `ffmpeg`, which the installer adds. You can change the quality with `opus_bitrate` under `[mp3]` in `/etc/tidy-oled.ini`.
 
 ## Bluetooth on the screen (F4)
 

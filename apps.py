@@ -9,34 +9,53 @@ def short(name, n=24):
     return name if len(name) <= n else name[:n - 1] + "~"
 
 
-# ====================================================================== MP3 player (mpg123, or ffplay / cvlc if that's what's there)
+# ====================================================================== MP3 / Opus player, and turning MP3s into Opus
+KINDS = {"mp3": (".mp3",), "opus": (".opus", ".ogg")}
+
+
+def kind_of(path):
+    e = os.path.splitext(path)[1].lower()
+    return next((k for k, ex in KINDS.items() if e in ex), None)
+
+
 class Mp3Player:
+    """Plays the MP3s and Opus files in the Music folder (and its sub-folders), one after another."""
     def __init__(self, folder="~/Music"):
         self.folder = os.path.expanduser(folder); self.proc = None; self.cur = None; self.paused = False
         self.list = []; self.lock = threading.RLock(); self.err = ""; self.on_start = None
+        self._cache = {}; self.conv = Converter(self)
         threading.Thread(target=self._loop, daemon=True).start()
 
-    def files(self):
-        out = []
+    def files(self, kind="mp3"):
+        """Every file of a kind under the Music folder, by name (looked up again at most every 3 s)."""
+        c = self._cache.get(kind)
+        if c and time.time() - c[0] < 3: return c[1]
+        exts = KINDS[kind]; out = []
         for root, dirs, fs in os.walk(self.folder):
             dirs[:] = [d for d in dirs if not d.startswith(".")]
             for f in fs:
-                if f.lower().endswith(MP3_EXTS): out.append(os.path.join(root, f))
-            if len(out) > 2000: break
+                if f.lower().endswith(exts): out.append(os.path.join(root, f))
+            if len(out) > 3000: break
         out.sort(key=lambda p: os.path.basename(p).lower())
+        self._cache[kind] = (time.time(), out)
         return out
 
+    def forget(self): self._cache = {}
+
     def cmd(self, path):
-        if shutil.which("mpg123"): return ["mpg123", "-q", path]
+        if path.lower().endswith(".mp3") and shutil.which("mpg123"): return ["mpg123", "-q", path]
         if shutil.which("ffplay"): return ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", path]
+        if shutil.which("mpv"): return ["mpv", "--no-video", "--really-quiet", path]
         if shutil.which("cvlc"): return ["cvlc", "--play-and-exit", "--quiet", path]
         return None
 
     def play(self, path):
         with self.lock:
             self._kill(); c = self.cmd(path)
-            if not c: self.err = "install mpg123 to play MP3s"; return
-            self.list = self.files()
+            if not c:
+                self.err = "install ffmpeg to play Opus" if not path.lower().endswith(".mp3") else "install mpg123 to play MP3s"
+                return
+            self.list = self.files(kind_of(path) or "mp3")
             try:
                 self.proc = subprocess.Popen(c, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                              start_new_session=True)
@@ -51,13 +70,13 @@ class Mp3Player:
             try: os.killpg(self.proc.pid, signal.SIGCONT if self.paused else signal.SIGSTOP); self.paused = not self.paused
             except OSError: pass
 
-    def next(self):
+    def next(self, step=1):
         with self.lock:
             if not self.cur: return
-            fs = self.list or self.files()
+            fs = self.files(kind_of(self.cur) or "mp3")
             if not fs: return
             i = fs.index(self.cur) if self.cur in fs else -1
-            self.play(fs[(i + 1) % len(fs)])
+            self.play(fs[(i + step) % len(fs)])
 
     def stop(self):
         with self.lock: self._kill(); self.cur = None
@@ -79,6 +98,86 @@ class Mp3Player:
 
     def now_name(self):
         return short(os.path.basename(self.cur), 60) if self.cur and self.proc and not self.paused else ""
+
+    def rel(self, p): return os.path.relpath(p, self.folder)
+
+    def path_of(self, rel):                           # a name from the remote, back to a file (only inside the Music folder)
+        p = os.path.realpath(os.path.join(self.folder, rel))
+        return p if p.startswith(os.path.realpath(self.folder) + os.sep) and os.path.isfile(p) else None
+
+    def state(self):
+        return {"cur": self.rel(self.cur) if self.cur else None, "kind": kind_of(self.cur) if self.cur else None,
+                "name": short(os.path.splitext(os.path.basename(self.cur))[0], 60) if self.cur else "", "paused": self.paused,
+                "playing": bool(self.cur and self.proc), "err": self.err, "folder": self.folder,
+                "mp3s": len(self.files("mp3")), "opus": len(self.files("opus")),
+                "can_play_opus": bool(shutil.which("ffplay") or shutil.which("mpv") or shutil.which("cvlc")),
+                "can_convert": bool(shutil.which("ffmpeg")), "conv": self.conv.state()}
+
+
+class Converter:
+    """MP3s into Opus (with ffmpeg), one at a time in the background; the MP3 can go once its Opus copy checks out."""
+    def __init__(self, player, bitrate="96k"):
+        self.p = player; self.bitrate = bitrate; self.running = False; self.stop_req = False
+        self.n = self.i = self.done = 0; self.failed = []; self.saved = 0; self.deleted = 0; self.name = ""; self.msg = ""
+
+    def start(self, delete_after):
+        if self.running: return "already converting"
+        if not shutil.which("ffmpeg"): return "ffmpeg isn't installed (run the installer again)"
+        todo = [m for m in self.p.files("mp3") if not os.path.exists(os.path.splitext(m)[0] + ".opus")
+                or delete_after]                        # (already converted, but its MP3 is to go: just tidy up)
+        if not todo: self.msg = "Every MP3 already has an Opus copy"; return None
+        self.running = True; self.stop_req = False; self.n = len(todo); self.i = self.done = self.deleted = self.saved = 0
+        self.failed = []; self.msg = ""
+        threading.Thread(target=self._run, args=(todo, delete_after), daemon=True).start()
+        return None
+
+    def cancel(self): self.stop_req = True
+
+    @staticmethod
+    def seconds(path):                                # how long a file plays (0 if it can't be read)
+        if not shutil.which("ffprobe"): return -1
+        try:
+            out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                                 capture_output=True, text=True, timeout=30).stdout.strip()
+            return float(out)
+        except Exception:
+            return 0
+
+    def _run(self, todo, delete_after):
+        for k, mp3 in enumerate(todo):
+            if self.stop_req: self.msg = "Stopped after %d of %d" % (self.done, self.n); break
+            self.i = k + 1; self.name = short(os.path.basename(mp3), 40)
+            out = os.path.splitext(mp3)[0] + ".opus"; tmp = out + ".part"
+            try:
+                if not os.path.exists(out):
+                    r = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", mp3,
+                                        "-map", "0:a:0", "-map_metadata", "0", "-c:a", "libopus", "-b:a", self.bitrate,
+                                        "-vbr", "on", "-f", "opus", tmp], capture_output=True, text=True, timeout=1800)
+                    if r.returncode != 0 or not os.path.exists(tmp) or os.path.getsize(tmp) < 1024:
+                        raise RuntimeError((r.stderr.strip().splitlines() or ["ffmpeg failed"])[-1][:80])
+                    os.replace(tmp, out)
+                self.done += 1
+                if delete_after:                           # only once the Opus copy plays for as long as the MP3
+                    a, b = self.seconds(mp3), self.seconds(out)
+                    ok = os.path.getsize(out) > 1024 and (a < 0 or (b > 0 and abs(a - b) < max(2.0, a * 0.02)))
+                    if ok and mp3 != self.p.cur:
+                        self.saved += os.path.getsize(mp3) - os.path.getsize(out); os.remove(mp3); self.deleted += 1
+                    elif ok:
+                        self.failed.append(os.path.basename(mp3) + " (kept: it was playing)")
+                    else:
+                        self.failed.append(os.path.basename(mp3) + " (kept: the Opus copy didn't check out)")
+            except Exception as e:
+                self.failed.append("%s: %s" % (os.path.basename(mp3), e))
+                try: os.remove(tmp)
+                except OSError: pass
+        else:
+            self.msg = "Converted %d of %d" % (self.done, self.n) + (", deleted %d MP3s" % self.deleted if delete_after else "")
+        self.running = False; self.p.forget()
+
+    def state(self):
+        return {"running": self.running, "i": self.i, "n": self.n, "done": self.done, "name": self.name,
+                "deleted": self.deleted, "saved_mb": round(self.saved / 1048576, 1), "failed": self.failed[-5:],
+                "nfailed": len(self.failed), "msg": self.msg}
 
 
 # ====================================================================== the Doodle drawings
@@ -164,6 +263,7 @@ class Apps:
         return [{"label": "Games", "kind": "folder", "open": self.games},
                 {"label": "Utilities", "kind": "folder", "open": self.utilities},
                 {"label": "MP3", "kind": "folder", "open": self.mp3_list},
+                {"label": "OPUS", "kind": "folder", "open": self.opus_list},
                 {"label": "MIDI", "kind": "folder", "open": self.midi_list},
                 {"label": "Pictures", "kind": "folder", "open": self.pictures}]
 
@@ -179,8 +279,10 @@ class Apps:
                 {"label": "Screen off", "kind": "action", "do": self.h["sleep"]},
                 {"label": "Back to the pages", "kind": "action", "do": lambda: "exit"}]
 
-    def mp3_list(self):
-        fs = self.mp3.files()
+    def opus_list(self): return self.mp3_list("opus")
+
+    def mp3_list(self, kind="mp3"):
+        fs = self.mp3.files(kind)
         items = []
         if self.mp3.cur:
             items.append({"label": "Resume" if self.mp3.paused else "Pause", "kind": "action", "do": self._mp3_toggle})
@@ -188,7 +290,7 @@ class Apps:
         for p in fs:
             items.append({"label": short(os.path.basename(p)), "kind": "file", "playing": p == self.mp3.cur,
                           "do": (lambda p=p: self._mp3_play(p))})
-        if not fs: items.append({"label": "(no MP3s in ~/Music)", "kind": "note"})
+        if not fs: items.append({"label": "(no %s files in ~/Music)" % kind.upper(), "kind": "note"})
         if self.mp3.err: items.append({"label": self.mp3.err, "kind": "note"})
         return items
 

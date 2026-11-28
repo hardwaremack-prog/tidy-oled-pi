@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.5"
+VERSION = "2.6"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -61,7 +61,7 @@ CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "f
                "pages": {"skip": ""},
                "remote": {"port": "8099", "listen": "127.0.0.1"},
                "midi": {"folder": "~/Music/MIDI", "soundfont": ""},
-               "mp3": {"folder": "~/Music"},
+               "mp3": {"folder": "~/Music", "opus_bitrate": "96k"},
                "power": {"sensor": "auto", "shunt_ohms": "0.1"},
                "update": {"repo": "https://github.com/hardwaremack-prog/tidy-oled-pi", "branch": "main"},
                "care": {"pixel_shift": "yes", "shift_minutes": "3", "dim_minutes": "5", "dim_contrast": "30", "day_dim_contrast": "140",
@@ -603,6 +603,8 @@ def sys_loop():                                       # once a second: this Pi
                 if not song and MP3["p"]:
                     song = MP3["p"].now_name()                 # the MP3 player
                 S.song = song
+            if n % 10 == 0 and time.time() - VOL["at"] > 8:   # the Pi's volume, for the remote's slider
+                VOL["v"] = get_volume(); VOL["at"] = time.time()
             if n % 15 == 0:                           # new messages on The Shelf, if it runs here
                 try:
                     lst = fetch_json(CFG["shelf"]["url"].rstrip("/") + "/api/messaging/conversations", 3)
@@ -1470,10 +1472,32 @@ def music(cmd):
     elif jb and (jb.playing or jb.files()):
         jb.toggle() if cmd == "toggle" else jb.next()
         time.sleep(0.2); note(("PAUSED" if jb.paused or not jb.playing else "PLAYING") if cmd == "toggle" else "NEXT: " + jb.now_name()[:20])
-    elif mp and mp.files():
-        mp.play(mp.files()[0]); note("PLAYING: " + mp.now_name()[:20])
+    elif mp and (mp.files("mp3") or mp.files("opus")):
+        mp.play((mp.files("mp3") or mp.files("opus"))[0]); note("PLAYING: " + mp.now_name()[:20])
     else:
         note("NO MUSIC YET")
+
+
+VOL = {"v": None, "at": 0.0}
+
+
+def get_volume():
+    if run(["which", "wpctl"]):
+        m = re.search(r"([\d.]+)", run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]))
+        return round(float(m.group(1)) * 100) if m else None
+    if run(["which", "pactl"]):
+        m = re.search(r"(\d+)%", run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"]))
+        return int(m.group(1)) if m else None
+    m = re.search(r"\[(\d+)%\]", run(["amixer", "-M", "sget", "Master"]))
+    return int(m.group(1)) if m else None
+
+
+def set_volume(pct):
+    pct = max(0, min(100, int(pct)))
+    if run(["which", "wpctl"]): run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "%.2f" % (pct / 100)])
+    elif run(["which", "pactl"]): run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", "%d%%" % pct])
+    else: run(["amixer", "-q", "-M", "sset", "Master", "%d%%" % pct])
+    VOL["v"] = pct; VOL["at"] = time.time()
 
 
 def volume(step):
@@ -1491,6 +1515,7 @@ def volume(step):
         out = run(["amixer", "-M", "sset", "Master", "%d%%%s" % (abs(step), "+" if step > 0 else "-")])
         m = re.search(r"\[(\d+)%\]", out)
         if m: pct = int(m.group(1))
+    if pct is not None: VOL["v"] = pct; VOL["at"] = time.time()
     note("VOLUME %s" % ("%d%%" % pct if pct is not None else ("UP" if step > 0 else "DOWN")))
 
 
@@ -1665,6 +1690,7 @@ def remote_state(local=True):
             "term": TERM["t"] is not None, "local": local, "mode": MODE["m"],
             "dim": CARE["dim"], "night": CARE["night"], "settings": SET,
             "bt": BT["b"].state() if BT["b"] else None,
+            "audio": dict(MP3["p"].state(), vol=VOL["v"]) if MP3["p"] else None,
             "midi": JB["j"].state() if JB["j"] else None,
             "page": PAGE_NAMES[ctl.page], "held": ctl.held, "spike": ctl.spike, "left": left, "len": ctl.page_len, "button": bool(ctl.button),
             "sw_run": ctl.sw_run, "sw_ms": ctl.sw_ms(), "n": LIVE["n"],
@@ -1758,6 +1784,15 @@ def remote_server():
                                            "f": base64.b64encode(LIVE["frame"]).decode()}))
             elif u.path == "/state":
                 self.send(200, json.dumps(remote_state(self.local())))
+            elif u.path == "/audio/list":             # the MP3s or the Opus files, for the remote's list
+                mp = MP3["p"]; kind = (parse_qs(u.query).get("kind") or ["mp3"])[0]
+                if not mp or kind not in APPS_MOD.KINDS: return self.send(200, "[]")
+                out = []
+                for p_ in mp.files(kind):
+                    try: mb = round(os.path.getsize(p_) / 1048576, 1)
+                    except OSError: mb = 0
+                    out.append({"f": mp.rel(p_), "name": APPS_MOD.short(os.path.splitext(os.path.basename(p_))[0], 80), "mb": mb})
+                self.send(200, json.dumps(out))
             elif u.path == "/update/check":
                 self.send(200, json.dumps(update_check()))
             elif u.path == "/update/status":
@@ -1782,6 +1817,29 @@ def remote_server():
                 try: r = j.add((q.get("name") or ["song.mid"])[0], data)
                 except OSError as e: r = {"error": str(e)}
                 return self.send(400 if "error" in r else 200, json.dumps(r))
+            if c == "audio/upload":                   # an MP3 / Opus file dropped into the remote: into the Music folder
+                mp = MP3["p"]
+                try: n = int(self.headers.get("Content-Length") or 0)
+                except ValueError: n = 0
+                nm = os.path.basename((q.get("name") or [""])[0]).replace("\x00", "")
+                if not mp or n <= 0 or not APPS_MOD.kind_of(nm) or nm.startswith("."):
+                    return self.send(400, '{"error":"not an MP3 or Opus file"}')
+                if n > 400 * 1048576: return self.send(413, '{"error":"too big (400 MB at most)"}')
+                dest = os.path.join(mp.folder, nm); base, ext = os.path.splitext(dest); k = 2
+                while os.path.exists(dest): dest = "%s (%d)%s" % (base, k, ext); k += 1
+                try:
+                    os.makedirs(mp.folder, exist_ok=True)
+                    with open(dest + ".part", "wb") as f:
+                        left = n
+                        while left > 0:
+                            chunk = self.rfile.read(min(1048576, left))
+                            if not chunk: break
+                            f.write(chunk); left -= len(chunk)
+                    if left: os.remove(dest + ".part"); return self.send(400, '{"error":"it didn\'t all arrive"}')
+                    os.replace(dest + ".part", dest); mp.forget()
+                except OSError as e:
+                    return self.send(500, json.dumps({"error": str(e)}))
+                return self.send(200, json.dumps({"ok": True, "name": os.path.basename(dest)}))
             if c == "cmd" and q.get("c"):
                 c = q["c"][0]
             if c == "update":
@@ -1840,8 +1898,33 @@ def remote_server():
                     if k in SV.NAMED: TERM["t"].write(("\x1b" if alt else "") + SV.NAMED[k])
                     elif len(k) == 1: TERM["t"].write(SV.chord(k, ctrl, alt))
                     else: TERM["t"].write(k.replace("\r\n", "\r").replace("\n", "\r"))   # pasted text
+            elif c == "audio" and MP3["p"]:           # MP3 / Opus: play, convert, the Pi's volume
+                mp = MP3["p"]; do = (q.get("do") or [""])[0]; f = (q.get("f") or [""])[0]
+                if do == "play":
+                    path = mp.path_of(f)
+                    if not path: return self.send(404, '{"error":"no such file"}')
+                    if JB["j"] and JB["j"].playing: JB["j"].stop()      # one at a time
+                    mp.play(path)
+                elif do in ("toggle", "stop"): getattr(mp, do)()
+                elif do in ("next", "prev"): mp.next(1 if do == "next" else -1)
+                elif do == "convert":
+                    err = mp.conv.start((q.get("del") or ["0"])[0] == "1")
+                    if err: return self.send(409, json.dumps({"error": err}))
+                elif do == "cancel": mp.conv.cancel()
+                elif do == "vol":
+                    try: set_volume(int(float((q.get("v") or ["50"])[0])))
+                    except ValueError: return self.send(400, '{"error":"bad volume"}')
+                elif do == "delete":
+                    path = mp.path_of(f)
+                    if not path: return self.send(404, '{"error":"no such file"}')
+                    if path == mp.cur: mp.stop()
+                    try: os.remove(path); mp.forget()
+                    except OSError as e: return self.send(500, json.dumps({"error": str(e)}))
+                else:
+                    return self.send(400, '{"error":"bad music command"}')
             elif c == "midi" and JB["j"]:             # the MIDI jukebox
                 j = JB["j"]; do = (q.get("do") or [""])[0]; name = (q.get("name") or [""])[0]
+                if do in ("play", "toggle") and MP3["p"] and MP3["p"].cur: MP3["p"].stop()   # one at a time
                 if do == "play": j.play(name or None)
                 elif do in ("toggle", "next", "prev", "stop"): getattr(j, do)()
                 elif do == "shuffle": j.set_shuffle((q.get("on") or ["0"])[0] == "1")
@@ -1884,7 +1967,8 @@ def main():
     threading.Thread(target=sys_loop, daemon=True).start()
     threading.Thread(target=net_loop, daemon=True).start()
     ctl = Carousel(); LIVE["ctl"] = ctl
-    try: MP3["p"] = APPS_MOD.Mp3Player(CFG["mp3"]["folder"])
+    try:
+        MP3["p"] = APPS_MOD.Mp3Player(CFG["mp3"]["folder"]); MP3["p"].conv.bitrate = CFG["mp3"]["opus_bitrate"].strip() or "96k"
     except Exception as e: print("[tidy-oled] MP3 player can't start (%s)" % e, file=sys.stderr)
 
     def hook(k, v):

@@ -79,6 +79,17 @@
   .mnow small { color:var(--mute); font-variant-numeric:tabular-nums; }
   .vol { display:flex; align-items:center; gap:8px; margin-top:8px; font-size:13px; color:var(--mute); }
   .vol input { flex:1; accent-color:var(--acc); }
+  .seg { position:relative; display:flex; background:var(--chip); border-radius:10px; padding:3px; margin-bottom:10px; }
+  .seg i { position:absolute; top:3px; bottom:3px; left:3px; width:calc((100% - 6px) / 3); border-radius:8px; background:var(--acc); transition:transform .22s ease; }
+  .seg button { position:relative; flex:1; background:none; border:none; box-shadow:none; font-weight:700; letter-spacing:.5px; color:var(--mute); padding:7px 0; }
+  .seg button.on { color:#fff; background:none; border:none; }
+  .pri { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
+  .conv { margin-top:10px; padding:10px; border:1px solid var(--line); border-radius:10px; display:flex; flex-direction:column; gap:7px; font-size:13px; }
+  .conv label { display:flex; gap:7px; align-items:center; cursor:pointer; }
+  .conv small { color:var(--mute); }
+  .conv small.bad { color:var(--bad, #d33); }
+  .bar { height:8px; border-radius:4px; background:var(--chip); overflow:hidden; }
+  .bar b { display:block; height:100%; width:0; background:var(--acc); transition:width .4s; }
   .songs { margin-top:8px; max-height:220px; overflow-y:auto; border:1px solid var(--line); border-radius:10px; }
   .songs:empty { display:none; }
   .song { display:flex; align-items:center; gap:6px; padding:5px 6px 5px 10px; font-size:13px; cursor:pointer; border-bottom:1px solid var(--line); }
@@ -152,6 +163,8 @@
 
     <div class="card" id="c-midi">
       <h2>Music while you play</h2>
+      <div class="seg" id="mtabs"><i></i><button data-k="midi" class="on">MIDI</button><button data-k="mp3">MP3</button><button data-k="opus">OPUS</button></div>
+      <div id="p-midi">
       <div class="drop" id="drop"><b>Drop MIDI files here</b><br><small>or click to pick them &middot; .mid .midi .kar</small></div>
       <input type="file" id="mfile" accept=".mid,.midi,.kar,.rmi,audio/midi,audio/x-midi" multiple class="hide">
       <div class="mnow"><span id="mname">Nothing playing</span><small id="mtime"></small></div>
@@ -165,6 +178,27 @@
       <div class="vol"><span>Volume</span><input type="range" id="m-vol" min="0" max="100"><output id="o-vol"></output></div>
       <div class="songs" id="songs"></div>
       <div class="hint" id="mhint"></div>
+      </div>
+      <div id="p-audio" class="hide">
+      <div class="drop" id="adrop"><b id="adrop-t">Drop MP3 files here</b><br><small>or click to pick them &middot; they go in your Music folder</small></div>
+      <input type="file" id="afile" multiple class="hide">
+      <div class="mnow"><span id="aname">Nothing playing</span></div>
+      <div class="row">
+        <button id="a-prev" title="Previous song">&#9198;</button>
+        <button id="a-play" style="flex:2">&#9654; Play</button>
+        <button id="a-next" title="Next song">&#9197;</button>
+        <button id="a-stop" title="Stop">&#9632;</button>
+      </div>
+      <div class="vol"><span>Volume</span><input type="range" id="a-vol" min="0" max="100"><output id="o-avol"></output></div>
+      <div class="conv" id="convbox">
+        <button id="a-conv" class="pri">Convert to Opus</button>
+        <label><input type="checkbox" id="a-del"> Delete the MP3 after converting (saves space)</label>
+        <div class="bar hide" id="cbar"><b id="cbar-in"></b></div>
+        <small id="cmsg">Opus sounds the same at about half the size. Each MP3 gets an .opus copy next to it.</small>
+      </div>
+      <div class="songs" id="asongs"></div>
+      <div class="hint" id="ahint"></div>
+      </div>
     </div>
 
     <div class="card hide" id="c-term">
@@ -348,7 +382,8 @@ async function pollState() {
     kh.textContent = st.kbd_ok === false ? st.kbd_err : (st.kbd && st.kbd_err) ? st.kbd_err : st.kbd ? 'Ctrl+Alt+A apps, F4 Bluetooth, F8 hold, F9 next, Ctrl+Alt+O terminal \u00b7 ' + ago : 'off: the Pi keyboard shortcuts do nothing';
     kh.classList.toggle('bad', st.kbd_ok === false || !!(st.kbd && st.kbd_err));
     if (st.midi) drawMidi(st.midi);
-    $('c-midi').classList.toggle('hide', !st.midi);
+    if (st.audio) drawAudio(st.audio);
+    $('c-midi').classList.toggle('hide', !st.midi && !st.audio);
   } catch (e) {}
 }
 
@@ -506,7 +541,10 @@ addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; document.bo
 addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
 addEventListener('drop', e => {
   e.preventDefault(); dragN = 0; document.body.classList.remove('dragging');
-  if (e.dataTransfer.files.length) upload(e.dataTransfer.files);
+  const fl = [...e.dataTransfer.files]; if (!fl.length) return;
+  const au = fl.filter(f => /\.(mp3|opus|ogg)$/i.test(f.name)), mi = fl.filter(f => !/\.(mp3|opus|ogg)$/i.test(f.name));
+  if (au.length) { if (mtab === 'midi') setTab(/\.mp3$/i.test(au[0].name) ? 'mp3' : 'opus'); uploadAudio(au); }
+  if (mi.length) upload(mi);
 });
 $('m-play').onclick = () => mdo('toggle');
 $('m-next').onclick = () => mdo('next');
@@ -516,6 +554,99 @@ $('m-shuf').onclick = () => mdo('shuffle', '&on=' + (st && st.midi && st.midi.sh
 (() => { const v = $('m-vol'); let at = 0;
   v.addEventListener('input', () => { $('o-vol').textContent = v.value; if (Date.now() - at > 200) { at = Date.now(); mdo('vol', '&v=' + v.value); } });
   v.addEventListener('change', () => mdo('vol', '&v=' + v.value)); })();
+
+// ---- MP3 / Opus: the MIDI | MP3 | OPUS switch, playing, converting MP3s to Opus
+let mtab = 'midi', alist = [], alistKey = '', alistAt = 0;
+try { mtab = localStorage.getItem('tidy-mtab') || 'midi'; } catch (e) {}
+function setTab(k) {
+  mtab = k; try { localStorage.setItem('tidy-mtab', k); } catch (e) {}
+  const bs = [...document.querySelectorAll('#mtabs button')], i = bs.findIndex(b => b.dataset.k === k);
+  bs.forEach(b => b.classList.toggle('on', b.dataset.k === k));
+  document.querySelector('#mtabs i').style.transform = 'translateX(' + (i * 100) + '%)';
+  $('p-midi').classList.toggle('hide', k !== 'midi'); $('p-audio').classList.toggle('hide', k === 'midi');
+  $('convbox').classList.toggle('hide', k !== 'mp3');
+  $('adrop-t').textContent = k === 'mp3' ? 'Drop MP3 files here' : 'Drop Opus files here';
+  $('afile').accept = k === 'mp3' ? '.mp3,audio/mpeg' : '.opus,.ogg,audio/ogg,audio/opus';
+  alistKey = ''; alistAt = 0; if (st && st.audio) drawAudio(st.audio);
+}
+document.querySelectorAll('#mtabs button').forEach(b => b.onclick = () => setTab(b.dataset.k));
+function ado(d, extra) {
+  return fetch('/cmd?c=audio&do=' + d + (extra || ''), { method: 'POST' })
+    .then(r => r.ok ? null : r.json().then(j => { $('cmsg').textContent = j.error || 'That didn\u2019t work'; $('cmsg').classList.add('bad'); }))
+    .catch(() => {}).finally(() => { alistAt = 0; setTimeout(pollState, 150); });
+}
+async function loadList(a) {
+  if (mtab === 'midi') return;
+  const n = mtab === 'mp3' ? a.mp3s : a.opus, k = mtab + n + (a.conv.running ? a.conv.done : '');
+  if (k === alistKey && Date.now() - alistAt < 15000) return;
+  alistKey = k; alistAt = Date.now();
+  try { alist = await (await fetch('/audio/list?kind=' + mtab)).json(); } catch (e) { alist = []; }
+  drawList(a);
+}
+let drawnKey = '';
+function drawList(a) {
+  const key = JSON.stringify([mtab, alist.map(f => f.f), a.cur]); if (key === drawnKey) return; drawnKey = key;
+  const L = $('asongs'); L.innerHTML = '';
+  alist.forEach(f => {
+    const row = document.createElement('div'); row.className = 'song' + (f.f === a.cur ? ' cur' : '');
+    const nm = document.createElement('span'); nm.textContent = (f.f === a.cur ? '\u266b ' : '') + f.name; nm.title = f.f;
+    const sz = document.createElement('small'); sz.textContent = f.mb + ' MB'; sz.style.color = 'var(--mute)';
+    const x = document.createElement('button'); x.textContent = '\u00d7'; x.title = 'Delete ' + f.f;
+    x.onclick = e => { e.stopPropagation(); if (confirm('Delete ' + f.name + ' from the Pi? This can\u2019t be undone.')) ado('delete', '&f=' + encodeURIComponent(f.f)); };
+    row.onclick = () => ado('play', '&f=' + encodeURIComponent(f.f));
+    row.append(nm, sz, x); L.appendChild(row);
+  });
+  const c = L.querySelector('.cur'); if (c) c.scrollIntoView({ block: 'nearest' });
+}
+function drawAudio(a) {
+  if (mtab === 'midi') return;
+  const mine = a.kind === mtab, n = mtab === 'mp3' ? a.mp3s : a.opus;
+  $('aname').innerHTML = a.playing && mine ? (a.paused ? 'Paused: ' : '&#9835; ') + '<b>' + esc(a.name) + '</b>'
+    : (n ? n + ' ' + mtab.toUpperCase() + ' file' + (n === 1 ? '' : 's') + ' in ' + esc(a.folder) : 'No ' + mtab.toUpperCase() + ' files yet');
+  $('a-play').innerHTML = a.playing && mine && !a.paused ? '&#10074;&#10074; Pause' : '&#9654; Play';
+  $('a-play').disabled = !n; ['a-prev', 'a-next'].forEach(id => $(id).disabled = !(a.playing && mine));
+  $('a-stop').disabled = !a.playing;
+  const v = $('a-vol'); if (v !== document.activeElement && a.vol != null) { v.value = a.vol; $('o-avol').textContent = a.vol; }
+  const c = a.conv, b = $('a-conv'), m = $('cmsg');
+  b.textContent = c.running ? 'Stop converting' : 'Convert to Opus';
+  b.disabled = !c.running && (!a.can_convert || !a.mp3s);
+  $('a-del').disabled = c.running;
+  $('cbar').classList.toggle('hide', !c.running);
+  if (c.running) { $('cbar-in').style.width = Math.round(100 * (c.i - 1) / c.n) + '%'; m.textContent = 'Converting ' + c.i + ' of ' + c.n + ': ' + c.name; m.classList.remove('bad'); }
+  else if (!a.can_convert) { m.textContent = 'ffmpeg isn\u2019t installed: run the installer again to add it.'; m.classList.add('bad'); }
+  else if (c.msg && !m.classList.contains('bad')) m.textContent = c.msg + (c.saved_mb > 0 ? ' \u00b7 ' + c.saved_mb + ' MB saved' : '') + (c.nfailed ? ' \u00b7 ' + c.nfailed + ' didn\u2019t: ' + c.failed.join('; ') : '');
+  const h = $('ahint');
+  if (a.err) { h.textContent = a.err; h.classList.add('bad'); }
+  else if (mtab === 'opus' && !a.can_play_opus) { h.textContent = 'Install ffmpeg to play Opus (run the installer again).'; h.classList.add('bad'); }
+  else { h.textContent = 'Plays on the Pi\u2019s sound. Click a song to play it; it goes on to the next one by itself. F6 / F7 in a game, Ctrl+Alt+M / N anywhere.'; h.classList.remove('bad'); }
+  loadList(a); drawList(a);
+}
+$('a-play').onclick = () => { const a = st && st.audio; if (a && a.playing && a.kind === mtab) ado('toggle'); else if (alist.length) ado('play', '&f=' + encodeURIComponent(alist[0].f)); };
+$('a-next').onclick = () => ado('next'); $('a-prev').onclick = () => ado('prev'); $('a-stop').onclick = () => ado('stop');
+$('a-conv').onclick = () => {
+  const a = st && st.audio; $('cmsg').classList.remove('bad');
+  if (a && a.conv.running) return ado('cancel');
+  const del = $('a-del').checked;
+  if (del && !confirm('Convert every MP3 to Opus and then delete each MP3 once its Opus copy checks out?\n\nThe MP3s can\u2019t be brought back.')) return;
+  ado('convert', '&del=' + (del ? 1 : 0));
+};
+(() => { const v = $('a-vol'); let at = 0;
+  v.addEventListener('input', () => { $('o-avol').textContent = v.value; if (Date.now() - at > 200) { at = Date.now(); ado('vol', '&v=' + v.value); } });
+  v.addEventListener('change', () => ado('vol', '&v=' + v.value)); })();
+async function uploadAudio(list) {
+  const fs = [...list].filter(f => /\.(mp3|opus|ogg)$/i.test(f.name)), h = $('ahint');
+  let ok = 0, bad = [];
+  for (let i = 0; i < fs.length; i++) {
+    h.textContent = 'Adding ' + (i + 1) + ' of ' + fs.length + ': ' + fs[i].name; h.classList.remove('bad');
+    try { const r = await fetch('/audio/upload?name=' + encodeURIComponent(fs[i].name), { method: 'POST', body: fs[i] });
+      const j = await r.json(); if (r.ok) ok++; else bad.push(j.error || fs[i].name); } catch (e) { bad.push(fs[i].name); }
+  }
+  alistAt = 0; pollState();
+  setTimeout(() => { h.textContent = 'Added ' + ok + (bad.length ? ' \u00b7 not added: ' + bad.slice(0, 3).join('; ') : ''); h.classList.toggle('bad', !!bad.length); }, 300);
+}
+$('adrop').onclick = () => $('afile').click();
+$('afile').onchange = e => { if (e.target.files.length) uploadAudio(e.target.files); e.target.value = ''; };
+setTab(mtab);
 
 // ---- screen settings
 function setv(k, v) { fetch('/cmd?c=set&k=' + k + '&v=' + encodeURIComponent(v), { method: 'POST' }).catch(() => {}); }
