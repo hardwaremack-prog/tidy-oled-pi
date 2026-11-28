@@ -2,6 +2,16 @@
 
 The little 128×64 OLED that TidyOS and The Shelf use on the ESP32 boards, now on a Raspberry Pi 400. It's drawn the same way, with the boards' own fonts and layouts, pixel for pixel. It works on any Pi with the 40-pin header (Pi 400, 500, 5, 4).
 
+## Easy install
+
+On the Raspberry Pi, open a terminal and paste this one line:
+
+```
+curl -sSL https://raw.githubusercontent.com/hardwaremack-prog/tidy-oled-pi/main/get.sh | bash
+```
+
+It downloads Tidy OLED, installs everything it needs, and starts it. The same line updates it later, or use **Check for updates** in the Tidy OLED Remote. The first time, reboot once afterwards (`sudo reboot`) so the screen's connection is switched on.
+
 ![All the pages](docs/pages.png)
 
 **The pages** turn every 5–10 seconds, and a page is skipped until it has something to show.
@@ -40,11 +50,13 @@ Go by the labels printed on your screen, not the order in the drawing: some scre
 
 **In-line, easy soldering:** cut 4 female-to-female jumpers in half, solder the cut ends to the screen's pads, put heat-shrink on each joint and over the bundle, and push the female ends onto the header. For a cleaner plug, solder them to a 2×20 female header so it can only go on one way. To add the button, run two more wires from pins 9 and 11 to any small push button.
 
-## Install
+## Install by hand
+
+The one-line install at the top does all of this. To do it yourself:
 
 ```
-unzip tidy-oled-pi.zip && cd tidy-oled-pi
-sudo ./install.sh
+git clone https://github.com/hardwaremack-prog/tidy-oled-pi
+cd tidy-oled-pi && sudo ./install.sh
 sudo reboot          # only the first time (it turns on I2C at 400 kHz)
 ```
 
