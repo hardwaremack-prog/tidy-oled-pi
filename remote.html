@@ -18,7 +18,8 @@
   @media (prefers-color-scheme: dark) { .pill.ok { background:#27500a; color:#c0dd97; } .pill.bad { background:#501313; color:#f7c1c1; } }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:10px; }
   .bezel { background:#0b0b0c; border-radius:10px; padding:12px; position:relative; }
-  canvas { display:block; width:100%; image-rendering:pixelated; border-radius:2px; }
+  canvas { display:block; width:100%; image-rendering:pixelated; border-radius:2px; touch-action:none; }
+  .gaming canvas { cursor:crosshair; }
   .off { position:absolute; inset:0; display:none; align-items:center; justify-content:center; color:#888; font-size:14px; }
   .asleep canvas { opacity:.15; } .asleep .off { display:flex; }
   .bar { height:4px; background:var(--line); border-radius:2px; margin-top:12px; overflow:hidden; }
@@ -108,7 +109,8 @@
         <span></span><button data-k="up">&#9650;</button><span></span><button data-k="fire" class="fire">Fire</button>
         <button data-k="left">&#9664;</button><button data-k="down">&#9660;</button><button data-k="right">&#9654;</button>
       </div>
-      <div class="hint">Keys: W A S D or arrows &middot; Space fire / drop / launch &middot; W turns blocks &middot; P pause &middot; Esc back</div>
+      <div class="hint">Keys: W A S D or arrows &middot; Space fire / drop / launch &middot; W turns blocks &middot; P pause &middot; Esc back<br>
+        Mouse on the screen: aim and click to fire &middot; the paddle follows &middot; blocks: left click turns, right click drops &middot; snake: click beside the head</div>
     </div>
 
     <div class="card hide" id="c-term">
@@ -229,6 +231,7 @@ async function pollState() {
     buildPages(st.pages);
     fillSettings(st.settings);
     const playing = !!st.game, term = !!st.term, sysmode = !!st.mode && st.mode !== 'ready';
+    $('bezel').classList.toggle('gaming', playing);
     $('c-pages').classList.toggle('hide', playing || term || sysmode);
     $('c-term').classList.toggle('hide', !term);
     $('b-term').classList.toggle('on', term);
@@ -339,6 +342,34 @@ function fillSettings(S) {
 });
 ['dim_minutes', 'sleep_minutes', 'night', 'night_start', 'night_end'].forEach(k => $('s-' + k).addEventListener('change', e => setv(k, e.target.value)));
 $('s-pixel_shift').addEventListener('change', e => setv('pixel_shift', e.target.checked ? 1 : 0));
+// ---- the mouse (or a finger) on the screen mirror, while a game is on
+let mpend = null, mbusy = false;
+function mflush() {
+  if (mbusy || !mpend) return;
+  const q = mpend; mpend = null; mbusy = true;
+  fetch('/cmd?' + q, { method: 'POST' }).catch(() => {}).finally(() => { mbusy = false; mflush(); });
+}
+let clickq = [], cbusy = false;
+function cflush() {
+  if (cbusy || !clickq.length) return;
+  const q = clickq.shift(); cbusy = true;
+  fetch('/cmd?' + q, { method: 'POST' }).catch(() => {}).finally(() => { cbusy = false; cflush(); });
+}
+function spot(e) {
+  const r = cv.getBoundingClientRect();
+  return [((e.clientX - r.left) / r.width * 128).toFixed(1), ((e.clientY - r.top) / r.height * 64).toFixed(1)];
+}
+cv.addEventListener('pointermove', e => {
+  if (!st || !st.game) return;
+  const [x, y] = spot(e); mpend = 'c=mouse&x=' + x + '&y=' + y; mflush();
+});
+cv.addEventListener('pointerdown', e => {
+  if (!st || !st.game) return;
+  e.preventDefault(); cv.setPointerCapture(e.pointerId);
+  const [x, y] = spot(e);
+  clickq.push('c=click&b=' + (e.button === 2 ? 'R' : 'L') + '&x=' + x + '&y=' + y); cflush();
+});
+cv.addEventListener('contextmenu', e => { if (st && st.game) e.preventDefault(); });
 addEventListener('blur', () => fetch('/cmd?c=keysclear', { method: 'POST' }).catch(() => {}));
 document.querySelectorAll('.pad button').forEach(b => {
   const k = b.dataset.k;

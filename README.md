@@ -87,6 +87,12 @@ A real bash shell on the little screen: 32 columns by 10 lines, with a blinking 
 
 - **From the remote:** click a game. While that window is selected, play with **W A S D or the arrow keys**, **Space** (fire / drop / launch), **P** (pause) and **Esc** (back), or use the on-screen pad, which also works from a phone.
 - **With the Pi 400's own keyboard:** click **Pi keyboard: on** in the remote once (it stays on). From then on, **Ctrl+Alt+G** opens the game menu on the screen, even with the remote closed. While the games are open, the keyboard is reserved for them, so W A S D doesn't type into other windows. Press **Esc** in the menu to give the keyboard back.
+- **Mouse:** in the remote, use the mouse (or a finger on a phone) right on the screen picture. With **Pi keyboard** on, the Pi's own mouse plays too; the desktop pointer freezes while the games are open and comes back when you leave.
+  - Missile Command: aim and click to fire, like the arcade original.
+  - Bricks: the paddle follows the mouse, and a click launches the ball.
+  - Blocks: move the mouse to line the piece up; left-click turns it, right-click drops it.
+  - Snake: click above, below or beside the head to turn that way.
+  - Menus: point at a game and click to play; click to resume or play again.
 - The optional button pauses a game.
 
 How to play:

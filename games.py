@@ -1,6 +1,9 @@
 # Tidy OLED games: Snake, Blocks, Bricks and Missile Command on the little 128x64 screen.
 # Controls (keyboard, the remote window, or its on-screen pad):
 #   W A S D or the arrow keys = move,  Space / Enter = fire / drop / launch,  P = pause,  Esc / Q = back
+# The mouse (over the remote's screen mirror, or the Pi's own mouse):
+#   Missile Command: aim and click to fire.  Bricks: the paddle follows; click launches.
+#   Blocks: move to line up; left click turns, right click drops.  Snake: click beside the head to turn that way.
 # The two-colour module's yellow strip is the bottom 16 rows: the games keep their scores and grounds there.
 
 import json, math, os, random, threading
@@ -12,6 +15,7 @@ class Keys:
     """What's held right now, and the presses since the last frame (from the remote and the Pi's keyboard)."""
     def __init__(self):
         self.held = set(); self.q = []; self.lock = threading.Lock()
+        self.abs = None; self.rel = [0.0, 0.0]; self.clicks = []     # the mouse
 
     def down(self, a):
         if a not in ACTIONS: return
@@ -29,7 +33,24 @@ class Keys:
 
     def clear(self):
         with self.lock:
-            self.held.clear(); self.q.clear()
+            self.held.clear(); self.q.clear(); self.abs = None; self.rel = [0.0, 0.0]; self.clicks = []
+
+    def point(self, x, y):                            # the mouse over the remote's mirror (screen pixels)
+        with self.lock: self.abs = (max(0.0, min(127.0, x)), max(0.0, min(63.0, y)))
+
+    def nudge(self, dx, dy):                          # the Pi's mouse (how far it moved)
+        with self.lock: self.rel[0] += dx; self.rel[1] += dy
+
+    def click(self, button, x=None, y=None):
+        with self.lock:
+            if x is not None: self.abs = (max(0.0, min(127.0, x)), max(0.0, min(63.0, y)))
+            self.clicks.append((button, self.abs))
+
+    def take_mouse(self):
+        with self.lock:
+            m = {"abs": self.abs, "rel": tuple(self.rel), "clicks": self.clicks}
+            self.abs = None; self.rel = [0.0, 0.0]; self.clicks = []
+            return m
 
     def take(self):
         with self.lock:
@@ -75,6 +96,16 @@ class Snake:
     def place_food(self):
         free = [(x, y) for x in range(self.COLS) for y in range(self.ROWS) if (x, y) not in self.body]
         self.food = random.choice(free)
+
+    def mouse(self, m):
+        out = []
+        for b, at in m["clicks"]:
+            if not at: continue
+            hx = self.X0 + self.body[0][0] * self.CELL + 1; hy = self.Y0 + self.body[0][1] * self.CELL + 1
+            d = self.turns[-1] if self.turns else self.dir
+            if d[0]: out.append("up" if at[1] < hy else "down")     # going sideways: turn up or down
+            else: out.append("left" if at[0] < hx else "right")
+        return out
 
     def update(self, dt, presses, held):
         self.t += dt
@@ -164,6 +195,22 @@ class Blocks:
             self.lines += len(full); self.level = 1 + self.lines // 10; self.flash = 0.15
         self.spawn()
 
+    def mouse(self, m):
+        out = []
+        if m["abs"]:                                   # line the piece up under the mouse
+            want = int((m["abs"][0] - self.WX) // self.CELL) - 1
+            for _ in range(self.W):
+                if want < self.x and self.fits(self.cells, self.x - 1, self.y): self.x -= 1
+                elif want > self.x and self.fits(self.cells, self.x + 1, self.y): self.x += 1
+                else: break
+        self.mrel = getattr(self, "mrel", 0.0) + m["rel"][0]
+        while abs(self.mrel) >= 14:                    # the Pi's mouse: a column for every bit of movement
+            step = 1 if self.mrel > 0 else -1; self.mrel -= 14 * step
+            if self.fits(self.cells, self.x + step, self.y): self.x += step
+        for b, at in m["clicks"]:
+            out.append("fire" if b == "R" else "up")
+        return out
+
     def update(self, dt, presses, held):
         self.flash = max(0, self.flash - dt)
         for _ in range(self.rep.fire("left", held, presses, dt)):
@@ -236,6 +283,11 @@ class Bricks:
     def launch(self):
         a = math.radians(random.uniform(-35, 35))
         self.vx, self.vy = math.sin(a) * self.speed, -math.cos(a) * self.speed; self.stuck = False
+
+    def mouse(self, m):
+        if m["abs"]: self.px = max(0, min(128 - self.pw, m["abs"][0] - self.pw / 2))
+        self.px = max(0, min(128 - self.pw, self.px + m["rel"][0] * 0.35))
+        return ["fire" for _ in m["clicks"]]
 
     def update(self, dt, presses, held):
         self.t += dt
@@ -328,6 +380,12 @@ class Missiles:
     def radius(b):                                     # grows, holds, shrinks
         t, m = b["t"], b["max"]
         return m * t / 0.4 if t < 0.4 else m if t < 0.6 else max(0, m * (1 - (t - 0.6) / 0.4))
+
+    def mouse(self, m):
+        if m["abs"]: self.cx, self.cy = m["abs"][0], m["abs"][1]
+        self.cx += m["rel"][0] * 0.3; self.cy += m["rel"][1] * 0.3
+        self.cx = max(2, min(125, self.cx)); self.cy = max(10, min(50, self.cy))
+        return ["fire" for _ in m["clicks"]]
 
     def update(self, dt, presses, held):
         self.banner = max(0, self.banner - dt)
@@ -438,13 +496,22 @@ class Runner:
         """Returns "exit" when the player leaves the games."""
         self.t += dt
         presses, held = self.keys.take()
+        m = self.keys.take_mouse()
         if self.state == "menu":
+            if m["abs"] and 12 <= m["abs"][1] < 12 + 9 * len(GAMES):     # point at a game; click plays it
+                self.sel = int((m["abs"][1] - 12) // 9)
+            if m["rel"][1]:
+                self.mwheel = getattr(self, "mwheel", 0.0) + m["rel"][1]
+                while abs(self.mwheel) >= 20:
+                    st = 1 if self.mwheel > 0 else -1; self.mwheel -= 20 * st; self.sel = (self.sel + st) % len(GAMES)
+            if m["clicks"]: presses = presses + ["fire"]
             for a in presses:
                 if a == "up": self.sel = (self.sel - 1) % len(GAMES)
                 elif a == "down": self.sel = (self.sel + 1) % len(GAMES)
                 elif a in ("fire", "right"): self.start(GAMES[self.sel].name); return None
                 elif a in ("quit", "left"): return "exit"
         elif self.state == "play":
+            if hasattr(self.game, "mouse"): presses = presses + self.game.mouse(m)
             if "quit" in presses: self.state = "menu"; return None
             if "pause" in presses: self.state = "paused"; return None
             self.game.update(min(dt, 0.1), presses, held)
@@ -454,9 +521,11 @@ class Runner:
                 self.new_best = self.game.score > b
                 if self.new_best: self.best[self.game.name] = self.game.score; self.save_best()
         elif self.state == "paused":
+            if m["clicks"]: presses = presses + ["pause"]
             if "quit" in presses: self.state = "menu"
             elif "pause" in presses or "fire" in presses: self.state = "play"
         elif self.state == "over":
+            if m["clicks"]: presses = presses + ["fire"]
             if self.t > 0.8:                           # (a moment, so a held fire key doesn't restart it)
                 if "fire" in presses: self.start(self.game.name)
                 elif "quit" in presses: self.state = "menu"

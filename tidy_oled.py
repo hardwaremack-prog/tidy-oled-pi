@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "1.6"
+VERSION = "1.7"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1370,18 +1370,16 @@ def kbd_loop():
               E.KEY_P: "pause", E.KEY_ESC: "quit", E.KEY_Q: "quit"}
     CTRL = (E.KEY_LEFTCTRL, E.KEY_RIGHTCTRL); ALT = (E.KEY_LEFTALT, E.KEY_RIGHTALT)
     SHIFT = (E.KEY_LEFTSHIFT, E.KEY_RIGHTSHIFT)
-    devs = {}; grabbed = False; scan_at = 0; mods = set(); caps = False
+    devs = {}; info = {}; grabbed = False; scan_at = 0; mods = set(); caps = False
     try: table = SV.keytable()
     except Exception: table = {}
     KBD["ok"] = True
     while True:
         if not KBD["on"]:
             for d in devs.values():
-                try:
-                    if grabbed: d.ungrab()
-                    d.close()
+                try: d.close()                        # (closing also lets go of a grab)
                 except OSError: pass
-            devs = {}; grabbed = False; time.sleep(0.4); continue
+            devs = {}; info = {}; grabbed = False; scan_at = 0; time.sleep(0.4); continue
         if time.time() > scan_at:                     # keyboards: anything with letters and a space bar
             scan_at = time.time() + 5
             try:
@@ -1389,20 +1387,26 @@ def kbd_loop():
                     if path in devs: continue
                     try:
                         d = evdev.InputDevice(path)
-                        keys = d.capabilities().get(E.EV_KEY, [])
-                        if E.KEY_A in keys and E.KEY_SPACE in keys: devs[path] = d; grabbed = False
+                        caps = d.capabilities(); keys = caps.get(E.EV_KEY, []); rel = caps.get(E.EV_REL, [])
+                        kb = E.KEY_A in keys and E.KEY_SPACE in keys           # a keyboard
+                        mo = E.REL_X in rel and E.BTN_LEFT in keys             # a mouse
+                        if kb or mo: devs[path] = d; info[path] = {"kbd": kb, "mouse": mo, "grabbed": False}
                         else: d.close()
                     except OSError: pass
-                KBD["err"] = "" if devs else "no keyboard found (is this user in the input group? reboot after installing)"
+                KBD["err"] = "" if any(i["kbd"] for p_, i in info.items() if p_ in devs) else "no keyboard found (is this user in the input group? reboot after installing)"
             except OSError as e:
                 KBD["err"] = str(e)
-        want = GAME["r"] is not None or TERM["t"] is not None
-        if want != grabbed:
-            for d in devs.values():
+        game_on = GAME["r"] is not None
+        want_k = game_on or TERM["t"] is not None       # the keyboard: games and the terminal
+        for path, d in devs.items():                     # the mouse: only while the games are open
+            i = info[path]
+            want = (i["kbd"] and want_k) or (i["mouse"] and game_on)
+            if want != i["grabbed"]:
                 try: d.grab() if want else d.ungrab()
                 except OSError: pass
-            grabbed = want
-            if not want: KEYS.clear()
+                i["grabbed"] = want
+        if grabbed and not want_k: KEYS.clear()
+        grabbed = want_k
         if not devs:
             time.sleep(0.5); continue
         try:
@@ -1415,6 +1419,13 @@ def kbd_loop():
             except OSError:
                 devs.pop(d.path, None); continue
             for ev in evs:
+                if GAME["r"] is not None and info.get(d.path, {}).get("mouse"):
+                    if ev.type == E.EV_REL and ev.code in (E.REL_X, E.REL_Y):
+                        KEYS.nudge(ev.value if ev.code == E.REL_X else 0, ev.value if ev.code == E.REL_Y else 0)
+                        TOUCH["t"] = ms(); continue
+                    if ev.type == E.EV_KEY and ev.code in (E.BTN_LEFT, E.BTN_RIGHT, E.BTN_MIDDLE):
+                        if ev.value == 1: KEYS.click("R" if ev.code == E.BTN_RIGHT else "L"); TOUCH["t"] = ms()
+                        continue
                 if ev.type != E.EV_KEY: continue
                 if GAME["r"] is not None or TERM["t"] is not None: TOUCH["t"] = ms()
                 if ev.code in CTRL + ALT + SHIFT:
@@ -1518,6 +1529,14 @@ def remote_server():
                 else: KEYS.up(k)
             elif c == "keysclear":
                 KEYS.clear()
+            elif c in ("mouse", "click"):              # the mouse over the remote's screen mirror
+                try:
+                    x = float((q.get("x") or ["-1"])[0]); y = float((q.get("y") or ["-1"])[0])
+                except ValueError:
+                    x = y = -1
+                at = (x, y) if x >= 0 and y >= 0 else (None, None)
+                if c == "mouse" and at[0] is not None: KEYS.point(*at)
+                elif c == "click": KEYS.click("R" if (q.get("b") or ["L"])[0] == "R" else "L", *at)
             elif c == "set":
                 if not change_setting((q.get("k") or [""])[0], (q.get("v") or [""])[0]):
                     return self.send(400, '{"error":"that setting or value is not allowed"}')
