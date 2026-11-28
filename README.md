@@ -55,10 +55,27 @@ The installer puts a **Tidy OLED Remote** icon on the desktop and in the menu (A
 - **Jump to a page**: pick any of the 20 pages from the list. Pages with nothing to show yet are greyed out.
 - **Turn screen off / on**
 - **Stopwatch start / stop / reset** when you're on the stopwatch page, so you don't need a button for it
+- **Games** and the **Pi keyboard** switch (see Games below)
 
 It works even before the screen is wired up. The remote shows "no screen found – mirror only", and the screen is picked up by itself once it's connected. To use the remote from your phone too, set `listen = 0.0.0.0` under `[remote]` in the settings, then open `http://<pi name>.local:8099`.
 
 ![The remote](docs/remote.png)
+
+## Games
+
+![The games](docs/games.png)
+
+**Snake**, **Blocks** (falling blocks), **Bricks** and **Missile Command**, played on the little screen. Each one keeps its best score.
+
+- **From the remote:** click a game. While that window is selected, play with **W A S D or the arrow keys**, **Space** (fire / drop / launch), **P** (pause) and **Esc** (back), or use the on-screen pad, which also works from a phone.
+- **With the Pi 400's own keyboard:** click **Pi keyboard: on** in the remote once (it stays on). From then on, **Ctrl+Alt+G** opens the game menu on the screen, even with the remote closed. While the games are open, the keyboard is reserved for them, so W A S D doesn't type into other windows. Press **Esc** in the menu to give the keyboard back.
+- The optional button pauses a game.
+
+How to play:
+- **Snake:** eat the dots and don't hit the walls or yourself. It speeds up as it grows.
+- **Blocks:** W or Up turns the piece, A and D move it, S drops it faster, and Space drops it all the way. Clear lines to level up.
+- **Bricks:** A and D move the paddle, and Space launches the ball. Where the ball hits the paddle sets its angle. Each new level has a new pattern.
+- **Missile Command:** move the crosshair with W A S D, and Space fires from the base. Explosions take out incoming missiles, and they chain. Some missiles split from wave 3 on. Save the cities.
 
 ## The button (does what BOOT does on the boards)
 

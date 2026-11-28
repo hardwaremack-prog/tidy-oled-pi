@@ -1,0 +1,494 @@
+# Tidy OLED games: Snake, Blocks, Bricks and Missile Command on the little 128x64 screen.
+# Controls (keyboard, the remote window, or its on-screen pad):
+#   W A S D or the arrow keys = move,  Space / Enter = fire / drop / launch,  P = pause,  Esc / Q = back
+# The two-colour module's yellow strip is the bottom 16 rows: the games keep their scores and grounds there.
+
+import json, math, os, random, threading
+
+ACTIONS = ("left", "right", "up", "down", "fire", "pause", "quit")
+
+
+class Keys:
+    """What's held right now, and the presses since the last frame (from the remote and the Pi's keyboard)."""
+    def __init__(self):
+        self.held = set(); self.q = []; self.lock = threading.Lock()
+
+    def down(self, a):
+        if a not in ACTIONS: return
+        with self.lock:
+            if a not in self.held:
+                self.held.add(a); self.q.append(a)
+
+    def up(self, a):
+        with self.lock:
+            self.held.discard(a)
+
+    def tap(self, a):
+        with self.lock:
+            self.q.append(a)
+
+    def clear(self):
+        with self.lock:
+            self.held.clear(); self.q.clear()
+
+    def take(self):
+        with self.lock:
+            p, self.q = self.q, []
+            return p, set(self.held)
+
+
+class Repeat:
+    """Held left / right / down: one move at once, then repeats after a short wait (like a real keyboard)."""
+    def __init__(self, first=0.17, every=0.05):
+        self.first, self.every, self.t = first, every, {}
+
+    def fire(self, a, held, presses, dt):
+        if a in presses:
+            self.t[a] = -self.first; return 1
+        if a not in held:
+            self.t.pop(a, None); return 0
+        self.t[a] = self.t.get(a, -self.first) + dt
+        n = 0
+        while self.t[a] >= self.every:
+            self.t[a] -= self.every; n += 1
+        return n
+
+
+def hud(g, left, right):                              # the yellow strip: score on the left, best on the right
+    g.set_font("f6x10"); g.text(0, 62, left)
+    g.text(128 - g.width(right), 62, right)
+
+
+# ====================================================================== Snake
+class Snake:
+    name, title = "snake", "Snake"
+    CELL, COLS, ROWS, X0, Y0 = 3, 42, 15, 1, 1
+
+    def __init__(self):
+        cy = self.ROWS // 2
+        self.body = [(8, cy), (7, cy), (6, cy)]
+        self.dir = (1, 0); self.turns = []
+        self.step = 0.14; self.acc = 0.0
+        self.score = 0; self.over = False; self.t = 0.0
+        self.place_food()
+
+    def place_food(self):
+        free = [(x, y) for x in range(self.COLS) for y in range(self.ROWS) if (x, y) not in self.body]
+        self.food = random.choice(free)
+
+    def update(self, dt, presses, held):
+        self.t += dt
+        for a in presses:
+            d = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}.get(a)
+            last = self.turns[-1] if self.turns else self.dir
+            if d and d != last and (d[0] != -last[0] or d[1] != -last[1]) and len(self.turns) < 3:
+                self.turns.append(d)
+        self.acc += dt
+        while self.acc >= self.step and not self.over:
+            self.acc -= self.step
+            if self.turns: self.dir = self.turns.pop(0)
+            hx, hy = self.body[0][0] + self.dir[0], self.body[0][1] + self.dir[1]
+            if not (0 <= hx < self.COLS and 0 <= hy < self.ROWS) or (hx, hy) in self.body[:-1]:
+                self.over = True; return
+            self.body.insert(0, (hx, hy))
+            if (hx, hy) == self.food:
+                self.score += 10; self.step = max(0.06, self.step - 0.004)
+                if len(self.body) >= self.COLS * self.ROWS: self.over = True; return
+                self.place_food()
+            else:
+                self.body.pop()
+
+    def draw(self, g, best):
+        g.frame(0, 0, 128, 48)
+        c = self.CELL
+        for i, (x, y) in enumerate(self.body):
+            px, py = self.X0 + x * c, self.Y0 + y * c
+            if i == 0: g.box(px, py, 3, 3)
+            else: g.box(px, py, 2, 2)
+        fx, fy = self.X0 + self.food[0] * c, self.Y0 + self.food[1] * c
+        if int(self.t * 6) % 2: g.box(fx, fy, 3, 3)
+        else: g.px(fx + 1, fy); g.px(fx, fy + 1); g.px(fx + 2, fy + 1); g.px(fx + 1, fy + 2)
+        hud(g, "SCORE %d" % self.score, "BEST %d" % max(best, self.score))
+
+
+# ====================================================================== Blocks (falling blocks)
+SHAPES = {
+    "I": [(0, 1), (1, 1), (2, 1), (3, 1)], "O": [(1, 0), (2, 0), (1, 1), (2, 1)], "T": [(1, 0), (0, 1), (1, 1), (2, 1)],
+    "S": [(1, 0), (2, 0), (0, 1), (1, 1)], "Z": [(0, 0), (1, 0), (1, 1), (2, 1)], "J": [(0, 0), (0, 1), (1, 1), (2, 1)],
+    "L": [(2, 0), (0, 1), (1, 1), (2, 1)],
+}
+
+
+class Blocks:
+    name, title = "blocks", "Blocks"
+    W, H, CELL, WX, WY = 10, 20, 3, 49, 2               # the well: 30 x 60 pixels, framed
+
+    def __init__(self):
+        self.grid = [[0] * self.W for _ in range(self.H)]
+        self.bag = []; self.next = self.take(); self.spawn()
+        self.score = 0; self.lines = 0; self.level = 1; self.acc = 0.0
+        self.rep = Repeat(); self.over = False; self.flash = 0.0
+
+    def take(self):
+        if not self.bag:
+            self.bag = list(SHAPES); random.shuffle(self.bag)
+        return self.bag.pop()
+
+    def spawn(self):
+        self.kind = self.next; self.next = self.take()
+        self.cells = list(SHAPES[self.kind]); self.x = 3; self.y = 0
+        if not self.fits(self.cells, self.x, self.y): self.over = True
+
+    def fits(self, cells, x, y):
+        for cx, cy in cells:
+            gx, gy = x + cx, y + cy
+            if gx < 0 or gx >= self.W or gy >= self.H or (gy >= 0 and self.grid[gy][gx]): return False
+        return True
+
+    def rotate(self):
+        if self.kind == "O": return
+        n = 4 if self.kind == "I" else 3
+        rc = [(n - 1 - cy, cx) for cx, cy in self.cells]
+        for kick in (0, -1, 1, -2, 2):
+            if self.fits(rc, self.x + kick, self.y):
+                self.cells = rc; self.x += kick; return
+
+    def lock(self):
+        for cx, cy in self.cells:
+            if self.y + cy >= 0: self.grid[self.y + cy][self.x + cx] = 1
+        full = [r for r in range(self.H) if all(self.grid[r])]
+        for r in full:
+            del self.grid[r]; self.grid.insert(0, [0] * self.W)
+        if full:
+            self.score += (0, 40, 100, 300, 1200)[len(full)] * self.level
+            self.lines += len(full); self.level = 1 + self.lines // 10; self.flash = 0.15
+        self.spawn()
+
+    def update(self, dt, presses, held):
+        self.flash = max(0, self.flash - dt)
+        for _ in range(self.rep.fire("left", held, presses, dt)):
+            if self.fits(self.cells, self.x - 1, self.y): self.x -= 1
+        for _ in range(self.rep.fire("right", held, presses, dt)):
+            if self.fits(self.cells, self.x + 1, self.y): self.x += 1
+        if "up" in presses: self.rotate()
+        if "fire" in presses:                          # drop it all the way
+            while self.fits(self.cells, self.x, self.y + 1):
+                self.y += 1; self.score += 2
+            self.lock(); self.acc = 0; return
+        step = 0.04 if "down" in held else max(0.08, 0.8 - (self.level - 1) * 0.07)
+        self.acc += dt
+        while self.acc >= step and not self.over:
+            self.acc -= step
+            if self.fits(self.cells, self.x, self.y + 1):
+                self.y += 1
+                if "down" in held: self.score += 1
+            else:
+                self.lock(); self.acc = 0; break
+
+    def draw(self, g, best):
+        c = self.CELL
+        g.frame(self.WX - 1, self.WY - 1, self.W * c + 2, self.H * c + 2)
+        for r in range(self.H):
+            for x in range(self.W):
+                if self.grid[r][x]: g.box(self.WX + x * c, self.WY + r * c, 2, 2)
+        gy = self.y                                     # where it would land: a dot in each cell
+        while self.fits(self.cells, self.x, gy + 1): gy += 1
+        for cx, cy in self.cells:
+            if gy + cy >= 0: g.px(self.WX + (self.x + cx) * c + 1, self.WY + (gy + cy) * c + 1)
+        for cx, cy in self.cells:
+            if self.y + cy >= 0: g.box(self.WX + (self.x + cx) * c, self.WY + (self.y + cy) * c, 2, 2)
+        g.set_font("f5x7"); g.text(10, 8, "NEXT")
+        for cx, cy in SHAPES[self.next]:
+            g.box(10 + cx * 5, 14 + cy * 5, 4, 4)
+        g.set_font("f4x6"); g.text(2, 38, "BEST"); g.set_font("f5x7"); g.text(2, 46, str(max(best, self.score)))
+        g.set_font("f4x6")
+        g.text(86, 7, "SCORE"); g.set_font("f6x10"); g.text(86, 18, str(self.score))
+        g.set_font("f4x6"); g.text(86, 29, "LINES"); g.set_font("f6x10"); g.text(86, 40, str(self.lines))
+        g.set_font("f6x10"); g.text(86, 61, "LV %d" % self.level)
+        g.set_font("f4x6"); g.text(2, 61, "W:TURN")
+        if self.flash > 0:
+            g.frame(self.WX - 2, self.WY - 2, self.W * c + 4, self.H * c + 4)
+
+
+# ====================================================================== Bricks
+class Bricks:
+    name, title = "bricks", "Bricks"
+    BW, BH, COLS, ROWS, BX, BY = 11, 3, 10, 5, 4, 11
+
+    def __init__(self):
+        self.score = 0; self.lives = 3; self.level = 1; self.over = False
+        self.pw = 22; self.px = 64 - 11; self.t = 0.0
+        self.new_level()
+
+    def new_level(self):
+        self.bricks = set()
+        for r in range(self.ROWS):
+            for c in range(self.COLS):
+                if self.level % 3 == 2 and (r + c) % 2: continue          # every few levels a new pattern
+                if self.level % 3 == 0 and c in (4, 5) and r < 3: continue
+                self.bricks.add((c, r))
+        self.reset_ball()
+
+    def reset_ball(self):
+        self.stuck = True; self.speed = 70 + (self.level - 1) * 10
+        self.bx, self.by = self.px + self.pw / 2 - 1, 57.0; self.vx = self.vy = 0.0
+
+    def launch(self):
+        a = math.radians(random.uniform(-35, 35))
+        self.vx, self.vy = math.sin(a) * self.speed, -math.cos(a) * self.speed; self.stuck = False
+
+    def update(self, dt, presses, held):
+        self.t += dt
+        mv = (("right" in held) - ("left" in held)) * 120 * dt
+        self.px = max(0, min(128 - self.pw, self.px + mv))
+        if self.stuck:
+            self.bx = self.px + self.pw / 2 - 1
+            if "fire" in presses or "up" in presses: self.launch()
+            return
+        n = max(1, int(math.hypot(self.vx, self.vy) * dt) + 1)        # small steps: never jump through a brick
+        for _ in range(n):
+            ox, oy = self.bx, self.by
+            self.bx += self.vx * dt / n; self.by += self.vy * dt / n
+            if self.bx < 0: self.bx = 0; self.vx = abs(self.vx)
+            if self.bx > 126: self.bx = 126; self.vx = -abs(self.vx)
+            if self.by < 8: self.by = 8; self.vy = abs(self.vy)
+            if self.vy > 0 and 58 <= self.by + 2 <= 61 and self.px - 1 <= self.bx + 1 <= self.px + self.pw + 1:
+                off = ((self.bx + 1) - (self.px + self.pw / 2)) / (self.pw / 2)       # where it hit: the angle
+                a = math.radians(max(-60, min(60, off * 60)))
+                sp = math.hypot(self.vx, self.vy)
+                self.vx, self.vy = math.sin(a) * sp, -math.cos(a) * sp; self.by = 56
+            hit = None
+            for (c, r) in self.bricks:
+                x0, y0 = self.BX + c * (self.BW + 1), self.BY + r * (self.BH + 1)
+                if self.bx + 2 > x0 and self.bx < x0 + self.BW and self.by + 2 > y0 and self.by < y0 + self.BH:
+                    hit = (c, r, x0, y0); break
+            if hit:
+                c, r, x0, y0 = hit
+                self.bricks.discard((c, r)); self.score += 10 * (self.ROWS - r)
+                if ox + 2 <= x0 or ox >= x0 + self.BW: self.vx = -self.vx
+                else: self.vy = -self.vy
+                sp = math.hypot(self.vx, self.vy); k = min(150, sp + 1.5) / sp
+                self.vx *= k; self.vy *= k
+                if not self.bricks:
+                    self.level += 1; self.score += 100; self.new_level(); return
+            if self.by > 64:
+                self.lives -= 1
+                if self.lives <= 0: self.over = True
+                else: self.reset_ball()
+                return
+
+    def draw(self, g, best):
+        g.set_font("f4x6"); g.text(0, 6, "%d" % self.score)
+        b = "BEST %d" % max(best, self.score); g.text(64 - g.width(b) // 2, 6, b)
+        for i in range(self.lives): g.box(124 - i * 6, 2, 4, 4)
+        g.hline(0, 8, 128)
+        for (c, r) in self.bricks:
+            g.box(self.BX + c * (self.BW + 1), self.BY + r * (self.BH + 1), self.BW, self.BH)
+        g.box(int(self.px), 59, self.pw, 2)
+        g.box(int(self.bx), int(self.by), 2, 2)
+        if self.stuck and int(self.t * 3) % 2:
+            g.set_font("f4x6"); g.centre(45, "SPACE TO LAUNCH")
+
+
+# ====================================================================== Missile Command
+CITY_X = (14, 34, 94, 114)
+BASE_X = 64
+
+
+class Missiles:
+    name, title = "missile", "Missile Command"
+
+    def __init__(self):
+        self.score = 0; self.wave = 0; self.over = False
+        self.cities = [True] * 4; self.cx, self.cy = 64.0, 30.0
+        self.next_wave()
+
+    def next_wave(self):
+        self.wave += 1; self.ammo = 15; self.base_ok = True
+        self.to_spawn = 7 + 3 * self.wave; self.spawn_t = 1.2
+        self.enemy = []; self.shots = []; self.booms = []; self.banner = 2.0
+
+    def targets(self):
+        t = [CITY_X[i] for i in range(4) if self.cities[i]]
+        if self.base_ok: t.append(BASE_X)
+        return t or [64]
+
+    def add_enemy(self, x0=None, y0=8.0):
+        tx = random.choice(self.targets()) + random.uniform(-3, 3)
+        x0 = random.uniform(4, 124) if x0 is None else x0
+        sp = 6 + 2.2 * self.wave
+        d = math.hypot(tx - x0, 58 - y0)
+        self.enemy.append({"sx": x0, "sy": y0, "x": x0, "y": y0, "tx": tx, "vx": (tx - x0) / d * sp, "vy": (58 - y0) / d * sp,
+                           "split": self.wave >= 3 and random.random() < 0.18})
+
+    def boom(self, x, y, big=9):
+        self.booms.append({"x": x, "y": y, "t": 0.0, "max": big})
+
+    @staticmethod
+    def radius(b):                                     # grows, holds, shrinks
+        t, m = b["t"], b["max"]
+        return m * t / 0.4 if t < 0.4 else m if t < 0.6 else max(0, m * (1 - (t - 0.6) / 0.4))
+
+    def update(self, dt, presses, held):
+        self.banner = max(0, self.banner - dt)
+        sp = 85 * dt
+        self.cx = max(2, min(125, self.cx + (("right" in held) - ("left" in held)) * sp))
+        self.cy = max(10, min(50, self.cy + (("down" in held) - ("up" in held)) * sp))
+        if "fire" in presses and self.ammo > 0 and self.base_ok and len(self.shots) < 3:
+            self.ammo -= 1
+            d = math.hypot(self.cx - BASE_X, self.cy - 53)
+            self.shots.append({"x": BASE_X, "y": 53.0, "tx": self.cx, "ty": self.cy,
+                               "vx": (self.cx - BASE_X) / d * 130, "vy": (self.cy - 53) / d * 130})
+        if self.banner <= 0 and self.to_spawn > 0:
+            self.spawn_t -= dt
+            if self.spawn_t <= 0:
+                self.add_enemy(); self.to_spawn -= 1
+                self.spawn_t = random.uniform(0.5, 2.0) / (1 + self.wave * 0.15)
+        for s in self.shots[:]:
+            s["x"] += s["vx"] * dt; s["y"] += s["vy"] * dt
+            if s["y"] <= s["ty"]:
+                self.shots.remove(s); self.boom(s["tx"], s["ty"])
+        for b in self.booms[:]:
+            b["t"] += dt
+            if b["t"] > 1.0: self.booms.remove(b)
+        for e in self.enemy[:]:
+            e["x"] += e["vx"] * dt; e["y"] += e["vy"] * dt
+            if e["split"] and e["y"] > 26:              # some split in three
+                e["split"] = False
+                for _ in range(2): self.add_enemy(e["x"], e["y"])
+            if any(math.hypot(e["x"] - b["x"], e["y"] - b["y"]) <= self.radius(b) for b in self.booms):
+                self.enemy.remove(e); self.score += 25; self.boom(e["x"], e["y"], 5); continue
+            if e["y"] >= 58:
+                self.enemy.remove(e); self.boom(e["x"], 58, 6)
+                for i, x in enumerate(CITY_X):
+                    if self.cities[i] and abs(e["x"] - x) <= 6: self.cities[i] = False
+                if abs(e["x"] - BASE_X) <= 5: self.base_ok = False; self.ammo = 0
+        if not any(self.cities):
+            self.over = True; return
+        if self.banner <= 0 and self.to_spawn == 0 and not self.enemy and not self.shots and not self.booms:
+            self.score += 5 * self.ammo + 100 * sum(self.cities)
+            self.next_wave()
+
+    def draw(self, g, best):
+        g.set_font("f4x6"); g.text(0, 6, str(self.score))
+        w = "WAVE %d" % self.wave; g.text(64 - g.width(w) // 2, 6, w)
+        a = "AMMO %d" % self.ammo; g.text(128 - g.width(a), 6, a)
+        g.hline(0, 63, 128)                            # the ground, cities and the base (in the yellow strip)
+        for i, x in enumerate(CITY_X):
+            if self.cities[i]:
+                g.box(x - 4, 59, 9, 4); g.box(x - 3, 57, 2, 2); g.box(x + 1, 56, 2, 3)
+            else:
+                g.px(x - 3, 62); g.px(x, 61); g.px(x + 3, 62)
+        if self.base_ok:
+            g.triangle(BASE_X - 5, 62, BASE_X + 5, 62, BASE_X, 54)
+        else:
+            g.hline(BASE_X - 4, 62, 9)
+        for e in self.enemy:
+            g.line(e["sx"], e["sy"], e["x"], e["y"]); g.box(int(e["x"]) - 1, int(e["y"]) - 1, 2, 2)
+        for s in self.shots:
+            g.line(BASE_X, 53, s["x"], s["y"])
+            g.px(int(s["tx"]) - 1, int(s["ty"]) - 1); g.px(int(s["tx"]) + 1, int(s["ty"]) + 1)
+            g.px(int(s["tx"]) + 1, int(s["ty"]) - 1); g.px(int(s["tx"]) - 1, int(s["ty"]) + 1)
+        for b in self.booms:
+            r = int(round(self.radius(b)))
+            if r > 0:
+                if int(b["t"] * 12) % 2: g.disc(int(b["x"]), int(b["y"]), r)
+                else: g.circle(int(b["x"]), int(b["y"]), r)
+        x, y = int(self.cx), int(self.cy)
+        g.hline(x - 4, y, 3); g.hline(x + 2, y, 3); g.vline(x, y - 4, 3); g.vline(x, y + 2, 3)
+        if self.banner > 0:
+            g.set_font("helvB12"); g.centre(32, "WAVE %d" % self.wave)
+            if self.wave == 1:
+                g.set_font("f4x6"); g.centre(44, "SAVE THE CITIES")
+
+
+GAMES = [Snake, Blocks, Bricks, Missiles]
+BY_NAME = {c.name: c for c in GAMES}
+
+
+# ====================================================================== menu, pause, game over
+class Runner:
+    def __init__(self, keys, state_path):
+        self.keys = keys; self.path = state_path
+        self.state = "menu"; self.sel = 0; self.game = None; self.t = 0.0; self.new_best = False
+        self.best = self.load().get("best", {})
+
+    def load(self):
+        try:
+            with open(self.path) as f: return json.load(f)
+        except Exception: return {}
+
+    def save_best(self):
+        d = self.load(); d["best"] = self.best
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(self.path, "w") as f: json.dump(d, f)
+        except OSError: pass
+
+    @property
+    def name(self):
+        return self.game.name if self.game and self.state != "menu" else None
+
+    def start(self, name):
+        cls = BY_NAME.get(name)
+        if not cls: self.state = "menu"; return
+        self.sel = GAMES.index(cls); self.game = cls(); self.state = "play"; self.keys.clear()
+
+    def update(self, dt):
+        """Returns "exit" when the player leaves the games."""
+        self.t += dt
+        presses, held = self.keys.take()
+        if self.state == "menu":
+            for a in presses:
+                if a == "up": self.sel = (self.sel - 1) % len(GAMES)
+                elif a == "down": self.sel = (self.sel + 1) % len(GAMES)
+                elif a in ("fire", "right"): self.start(GAMES[self.sel].name); return None
+                elif a in ("quit", "left"): return "exit"
+        elif self.state == "play":
+            if "quit" in presses: self.state = "menu"; return None
+            if "pause" in presses: self.state = "paused"; return None
+            self.game.update(min(dt, 0.1), presses, held)
+            if self.game.over:
+                self.state = "over"; self.t = 0.0
+                b = self.best.get(self.game.name, 0)
+                self.new_best = self.game.score > b
+                if self.new_best: self.best[self.game.name] = self.game.score; self.save_best()
+        elif self.state == "paused":
+            if "quit" in presses: self.state = "menu"
+            elif "pause" in presses or "fire" in presses: self.state = "play"
+        elif self.state == "over":
+            if self.t > 0.8:                           # (a moment, so a held fire key doesn't restart it)
+                if "fire" in presses: self.start(self.game.name)
+                elif "quit" in presses: self.state = "menu"
+        return None
+
+    def draw(self, g):
+        g.clear(); g.color = 1
+        if self.state == "menu":
+            g.set_font("f5x7"); g.centre(7, "GAMES"); g.hline(0, 10, 128)
+            g.set_font("f6x10")
+            for i, cls in enumerate(GAMES):
+                y = 21 + i * 9
+                b = str(self.best.get(cls.name, "")) if self.best.get(cls.name) else ""
+                if i == self.sel:
+                    g.box(0, y - 8, 128, 9); g.color = 0
+                g.text(4, y, cls.title); g.text(124 - g.width(b), y, b)
+                g.color = 1
+            g.set_font("f4x6"); g.centre(63, "W/S PICK  SPACE PLAY  ESC BACK")
+            return
+        self.game.draw(g, self.best.get(self.game.name, 0))
+        if self.state == "paused":
+            g.color = 0; g.box(28, 20, 72, 20); g.color = 1; g.frame(28, 20, 72, 20)
+            g.set_font("helvB10"); g.centre(34, "PAUSED")
+        elif self.state == "over":
+            g.color = 0; g.box(14, 10, 100, 44); g.color = 1; g.frame(14, 10, 100, 44)
+            g.set_font("helvB10"); g.centre(25, "GAME OVER")
+            g.set_font("f6x10"); g.centre(38, "SCORE %d" % self.game.score)
+            g.set_font("f5x7")
+            if self.new_best:
+                if int(self.t * 3) % 2: g.centre(49, "NEW BEST!")
+            else:
+                g.centre(49, "BEST %d" % self.best.get(self.game.name, 0))
+            if self.t > 0.8:
+                g.color = 0; g.box(0, 56, 128, 8); g.color = 1
+                g.set_font("f4x6"); g.centre(63, "SPACE AGAIN   ESC MENU")

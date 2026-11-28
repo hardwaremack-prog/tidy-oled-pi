@@ -40,6 +40,12 @@
   .msg code { background:var(--chip); padding:2px 6px; border-radius:6px; color:var(--ink); }
   .down .msg { display:block; } .down .live { display:none; }
   footer { font-size:12px; color:var(--mute); text-align:center; }
+  .hide { display:none !important; }
+  .pad { display:grid; grid-template-columns:repeat(3, 1fr) 1.4fr; gap:6px; margin-top:8px; }
+  .pad button { padding:12px 0; touch-action:none; user-select:none; -webkit-user-select:none; }
+  .pad .fire { grid-row:span 2; background:var(--accbg); border-color:var(--acc); color:var(--acc); font-weight:600; }
+  .hint { font-size:12px; color:var(--mute); margin-top:6px; }
+  .hint.bad { color:var(--warn); }
 </style>
 </head>
 <body>
@@ -64,7 +70,7 @@
       <div class="now"><span>Showing <b id="pname">-</b></span><span id="pnote"></span></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="c-pages">
       <div class="row">
         <button id="b-prev" title="Left arrow">&#9664; Previous</button>
         <button id="b-hold" title="Space">Hold this page</button>
@@ -81,7 +87,28 @@
     </div>
 
 
-    <footer>Arrow keys: previous / next &middot; Space: hold &middot; v<span id="ver"></span></footer>
+    <div class="card hide" id="c-play">
+      <div class="row" style="align-items:center">
+        <span style="flex:2">Playing <b id="gname">-</b></span>
+        <button id="b-gpause" style="flex:1">Pause</button>
+        <button id="b-gmenu" style="flex:1">Games</button>
+        <button id="b-gquit" style="flex:1">Quit</button>
+      </div>
+      <div class="pad">
+        <span></span><button data-k="up">&#9650;</button><span></span><button data-k="fire" class="fire">Fire</button>
+        <button data-k="left">&#9664;</button><button data-k="down">&#9660;</button><button data-k="right">&#9654;</button>
+      </div>
+      <div class="hint">Keys: W A S D or arrows &middot; Space fire / drop / launch &middot; W turns blocks &middot; P pause &middot; Esc back</div>
+    </div>
+
+    <div class="card" id="c-games">
+      <div class="row" id="gamebtns"></div>
+      <div class="row" style="margin-top:8px; align-items:center">
+        <button id="b-kbd" style="flex:none" title="Play with the Pi's own keyboard, even with this window closed. Ctrl+Alt+G opens the games.">Pi keyboard: off</button>
+        <span class="hint" id="kbdhint" style="margin:0">Ctrl+Alt+G opens the games from the keyboard</span>
+      </div>
+    </div>
+    <footer id="foot">Arrow keys: previous / next &middot; Space: hold &middot; v<span id="ver"></span></footer>
   </div>
 </main>
 <script>
@@ -147,11 +174,35 @@ async function pollState() {
     $('pname').textContent = cur ? cur.title : st.page;
     $('pnote').textContent = st.asleep ? 'screen off' : st.held ? 'held' : st.spike ? 'network busy' : 'next in ' + Math.ceil(st.left / 1000) + ' s';
     const len = st.len || 10000;
-    $('bar').style.width = st.held || st.asleep ? '100%' : (100 - Math.min(100, st.left / len * 100)) + '%';
+    $('bar').style.width = st.held || st.asleep || st.game ? '100%' : (100 - Math.min(100, st.left / len * 100)) + '%';
+    if (st.game) {
+      const gm = st.games.find(x => x.id === st.game);
+      $('pname').textContent = st.game === 'menu' ? 'Games' : (gm ? gm.title : st.game);
+      $('pnote').textContent = st.game_state === 'paused' ? 'paused' : st.game_state === 'over' ? 'game over' : 'playing';
+    }
     const onSw = st.page === 'stopwatch';
     $('sw').classList.toggle('show', onSw);
     $('b-sw').textContent = st.sw_run ? 'Stop stopwatch' : (st.sw_ms ? 'Carry on' : 'Start stopwatch');
     buildPages(st.pages);
+    const playing = !!st.game;
+    $('c-pages').classList.toggle('hide', playing);
+    $('c-play').classList.toggle('hide', !playing);
+    if (playing) {
+      const gm = st.games.find(x => x.id === st.game);
+      $('gname').textContent = st.game === 'menu' ? 'the game menu' : (gm ? gm.title : st.game);
+      $('b-gpause').textContent = st.game_state === 'paused' ? 'Resume' : 'Pause';
+    }
+    if (!$('gamebtns').children.length) st.games.forEach(x => {
+      const b = document.createElement('button'); b.textContent = x.title.replace('Missile Command', 'Missiles');
+      b.onclick = () => post('game', '&name=' + x.id); $('gamebtns').appendChild(b);
+    });
+    [...$('gamebtns').children].forEach((b, i) => b.classList.toggle('on', st.games[i].id === st.game));
+    $('b-kbd').textContent = 'Pi keyboard: ' + (st.kbd ? 'on' : 'off');
+    $('b-kbd').classList.toggle('on', st.kbd);
+    $('b-kbd').disabled = st.kbd_ok === false;
+    const kh = $('kbdhint');
+    kh.textContent = st.kbd_ok === false ? st.kbd_err : (st.kbd && st.kbd_err) ? st.kbd_err : st.kbd ? 'On: Ctrl+Alt+G opens the games' : 'Ctrl+Alt+G opens the games (when on)';
+    kh.classList.toggle('bad', st.kbd_ok === false || !!(st.kbd && st.kbd_err));
   } catch (e) {}
 }
 
@@ -161,16 +212,37 @@ $('b-hold').onclick = () => post('hold');
 $('b-sw').onclick = () => post('sw');
 $('b-swr').onclick = () => post('swreset');
 $('b-power').onclick = () => post(st && st.asleep ? 'wake' : 'sleep');
+const GK = { ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right', ArrowUp:'up', KeyW:'up', ArrowDown:'down', KeyS:'down',
+             Space:'fire', Enter:'fire', NumpadEnter:'fire', KeyP:'pause', Escape:'quit', KeyQ:'quit' };
+function key(k, d) { fetch('/cmd?c=key&k=' + k + '&d=' + (d ? 1 : 0), { method: 'POST' }).catch(() => {}); }
 addEventListener('keydown', e => {
-  if (e.key === 'ArrowRight') post('next');
-  else if (e.key === 'ArrowLeft') post('prev');
+  if (e.target.tagName === 'SELECT') return;
+  if (st && st.game) {
+    const k = GK[e.code]; if (!k) return;
+    e.preventDefault(); if (!e.repeat) key(k, true); return;
+  }
+  if (e.key === 'ArrowRight' || e.code === 'KeyD') post('next');
+  else if (e.key === 'ArrowLeft' || e.code === 'KeyA') post('prev');
   else if (e.key === ' ') { e.preventDefault(); post('hold'); }
 });
+addEventListener('keyup', e => { if (st && st.game && GK[e.code]) { e.preventDefault(); key(GK[e.code], false); } });
+addEventListener('blur', () => fetch('/cmd?c=keysclear', { method: 'POST' }).catch(() => {}));
+document.querySelectorAll('.pad button').forEach(b => {
+  const k = b.dataset.k;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); key(k, true); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => b.addEventListener(n, () => key(k, false)));
+});
+$('b-gpause').onclick = () => { key('pause', true); key('pause', false); };
+$('b-gmenu').onclick = () => post('game', '&name=menu');
+$('b-gquit').onclick = () => post('gamequit');
+$('b-kbd').onclick = () => post('kbd', '&on=' + (st && st.kbd ? 0 : 1));
 // opened big (a browser that ignored the size it was asked for)? shrink to fit the remote
-try { if (window.outerWidth > 760 || window.outerHeight > 860) window.resizeTo(500, 640); } catch (e) {}
-setInterval(pollFrame, 100);
+try { if (window.outerWidth > 760 || window.outerHeight > 900) window.resizeTo(500, 720); } catch (e) {}
+(function frameLoop() {                       // ~30 a second while a game is on, 10 otherwise
+  pollFrame().finally(() => setTimeout(frameLoop, st && st.game ? 30 : 100));
+})();
 setInterval(pollState, 500);
-pollFrame(); pollState();
+pollState();
 </script>
 </body>
 </html>

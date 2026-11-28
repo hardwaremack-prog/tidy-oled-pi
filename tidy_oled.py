@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "1.2"
+VERSION = "1.3"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -35,6 +35,9 @@ FONTS = DATA["fonts"]
 WORLD_TOP, WORLD_BOTTOM = DATA["world"]["top"], DATA["world"]["bottom"]
 WORLD = [bytes.fromhex(r) for r in DATA["world"]["rows"]]
 COLOR_NAMES, COLOR_MEANINGS, AFFIRM = DATA["colors"], DATA["meanings"], DATA["affirm"]
+sys.path.insert(0, HERE)
+import games as GAMES_MOD                             # Snake, Blocks, Bricks, Missile Command
+STATE_PATH = os.path.join(os.path.expanduser("~"), ".config", "tidy-oled", "state.json")
 
 WDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -1248,7 +1251,96 @@ def splash(scr, msg):
 
 # ====================================================================== the screen remote (a little web page, opened by the desktop icon)
 LIVE = {"frame": bytes(1024), "n": 0, "ctl": None, "asleep": False, "screen": False}
-EV = {"next": False, "prev": False, "hold": False, "goto": None, "sw": False, "swreset": False, "sleep": False, "wake": False}
+EV = {"next": False, "prev": False, "hold": False, "goto": None, "sw": False, "swreset": False, "sleep": False, "wake": False,
+      "game": None, "gamequit": False}
+KEYS = GAMES_MOD.Keys()
+GAME = {"r": None}                                    # the games' runner while they're open
+KBD = {"on": False, "ok": None, "err": ""}            # the Pi's own keyboard for the games
+
+
+def load_state():
+    try:
+        with open(STATE_PATH) as f: return json.load(f)
+    except Exception: return {}
+
+
+def save_kbd(on):
+    d = load_state(); d["kbd"] = bool(on)
+    try:
+        os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
+        with open(STATE_PATH, "w") as f: json.dump(d, f)
+    except OSError: pass
+
+
+# the Pi's keyboard (Linux input devices): only used while the games are open, plus Ctrl+Alt+G to open them.
+# While a game is playing the keyboard is "grabbed", so the keys go to the game and not into other windows.
+KEYMAP = None
+
+
+def kbd_loop():
+    global KEYMAP
+    try:
+        import evdev, select
+        from evdev import ecodes as E
+    except ImportError:
+        KBD["ok"] = False; KBD["err"] = "needs python3-evdev (run the installer again)"; return
+    KEYMAP = {E.KEY_LEFT: "left", E.KEY_A: "left", E.KEY_RIGHT: "right", E.KEY_D: "right", E.KEY_UP: "up", E.KEY_W: "up",
+              E.KEY_DOWN: "down", E.KEY_S: "down", E.KEY_SPACE: "fire", E.KEY_ENTER: "fire", E.KEY_KPENTER: "fire",
+              E.KEY_P: "pause", E.KEY_ESC: "quit", E.KEY_Q: "quit"}
+    CTRL = (E.KEY_LEFTCTRL, E.KEY_RIGHTCTRL); ALT = (E.KEY_LEFTALT, E.KEY_RIGHTALT)
+    devs = {}; grabbed = False; scan_at = 0; mods = set()
+    KBD["ok"] = True
+    while True:
+        if not KBD["on"]:
+            for d in devs.values():
+                try:
+                    if grabbed: d.ungrab()
+                    d.close()
+                except OSError: pass
+            devs = {}; grabbed = False; time.sleep(0.4); continue
+        if time.time() > scan_at:                     # keyboards: anything with letters and a space bar
+            scan_at = time.time() + 5
+            try:
+                for path in evdev.list_devices():
+                    if path in devs: continue
+                    try:
+                        d = evdev.InputDevice(path)
+                        keys = d.capabilities().get(E.EV_KEY, [])
+                        if E.KEY_A in keys and E.KEY_SPACE in keys: devs[path] = d; grabbed = False
+                        else: d.close()
+                    except OSError: pass
+                KBD["err"] = "" if devs else "no keyboard found (is this user in the input group? reboot after installing)"
+            except OSError as e:
+                KBD["err"] = str(e)
+        want = GAME["r"] is not None and GAME["r"].state in ("play", "paused", "over", "menu")
+        if want != grabbed:
+            for d in devs.values():
+                try: d.grab() if want else d.ungrab()
+                except OSError: pass
+            grabbed = want
+            if not want: KEYS.clear()
+        if not devs:
+            time.sleep(0.5); continue
+        try:
+            r, _, _ = select.select(list(devs.values()), [], [], 0.2)
+        except (OSError, ValueError):
+            devs = {}; continue
+        for d in r:
+            try:
+                evs = list(d.read())
+            except OSError:
+                devs.pop(d.path, None); continue
+            for ev in evs:
+                if ev.type != E.EV_KEY: continue
+                if ev.code in CTRL + ALT:
+                    (mods.add if ev.value else mods.discard)(ev.code); continue
+                if ev.value == 1 and ev.code == E.KEY_G and mods & set(CTRL) and mods & set(ALT):
+                    EV["game"] = "menu"; continue
+                if GAME["r"] is None: continue
+                a = KEYMAP.get(ev.code)
+                if a:
+                    if ev.value == 1: KEYS.down(a)
+                    elif ev.value == 0: KEYS.up(a)
 PAGE_TITLES = {"status": "Status", "watch": "Watch", "now_playing": "Now playing", "earth": "Sunlit earth", "news": "News",
                "affirmation": "Affirmation", "clock": "Big clock", "weather": "Weather", "temp_graph": "4-day temps",
                "world_time": "World time", "color": "Color of the day", "cpu_temp": "CPU temp", "messages": "Messages",
@@ -1261,7 +1353,12 @@ def remote_state():
     if not ctl:
         return {"starting": True}
     left = 0 if ctl.held else max(0, ctl.page_len - (ms() - ctl.page_at))
+    gr = GAME["r"]
     return {"version": VERSION, "host": S.host, "model": S.model, "screen": LIVE["screen"], "asleep": LIVE["asleep"],
+            "game": (gr.state if gr.state == "menu" else gr.game.name) if gr else None,
+            "game_state": gr.state if gr else None,
+            "games": [{"id": c.name, "title": c.title} for c in GAMES_MOD.GAMES],
+            "kbd": KBD["on"], "kbd_ok": KBD["ok"], "kbd_err": KBD["err"],
             "page": PAGE_NAMES[ctl.page], "held": ctl.held, "spike": ctl.spike, "left": left, "len": ctl.page_len, "button": bool(ctl.button),
             "sw_run": ctl.sw_run, "sw_ms": ctl.sw_ms(), "n": LIVE["n"],
             "pages": [{"id": PAGE_NAMES[p], "title": PAGE_TITLES[PAGE_NAMES[p]], "ready": p == P_SW or ctl.ready(p),
@@ -1302,8 +1399,18 @@ def remote_server():
             c = u.path.strip("/")
             if c == "cmd" and q.get("c"):
                 c = q["c"][0]
-            if c in ("next", "prev", "hold", "sw", "swreset", "sleep", "wake"):
+            if c in ("next", "prev", "hold", "sw", "swreset", "sleep", "wake", "gamequit"):
                 EV[c] = True
+            elif c == "game":
+                EV["game"] = (q.get("name") or ["menu"])[0]
+            elif c == "kbd":
+                KBD["on"] = (q.get("on") or ["0"])[0] == "1"; save_kbd(KBD["on"])
+            elif c == "key" and q.get("k"):
+                k = q["k"][0]
+                if (q.get("d") or ["1"])[0] == "1": KEYS.down(k)
+                else: KEYS.up(k)
+            elif c == "keysclear":
+                KEYS.clear()
             elif c == "goto" and q.get("page") and q["page"][0] in PAGE_NAMES:
                 EV["goto"] = PAGE_NAMES.index(q["page"][0])
             else:
@@ -1336,6 +1443,9 @@ def main():
     threading.Thread(target=sys_loop, daemon=True).start()
     threading.Thread(target=net_loop, daemon=True).start()
     ctl = Carousel(); LIVE["ctl"] = ctl
+    KBD["on"] = bool(load_state().get("kbd"))
+    threading.Thread(target=kbd_loop, daemon=True).start()
+    game_frame = 0
 
     def power(on):
         if scr:
@@ -1384,6 +1494,7 @@ def main():
                 if ctl.page == P_SW: stopwatch(reset=True)
             elif held >= 1000:
                 if ctl.page == P_SW: stopwatch()
+            elif GAME["r"]: KEYS.tap("pause")             # playing: the button pauses
             elif tap_at and t - tap_at < 450: tap_at = 0; EV["next"] = True    # two taps: next page
             else: tap_at = t
         if tap_at and not down and t - tap_at >= 450: tap_at = 0; EV["hold"] = True   # one tap: hold / let go
@@ -1406,6 +1517,32 @@ def main():
             power(False); asleep = True
         if sleep_ms and asleep and not off_by_hand and t - wake_at < sleep_ms:
             power(True); asleep = False
+        # the games: open, played, closed
+        if EV["game"]:
+            name = EV["game"]; EV["game"] = None
+            if GAME["r"] is None: GAME["r"] = GAMES_MOD.Runner(KEYS, STATE_PATH)
+            if name == "menu": GAME["r"].state = "menu"
+            else: GAME["r"].start(name)
+            if asleep: power(True); asleep = False; off_by_hand = False
+        if EV["gamequit"]:
+            EV["gamequit"] = False
+            if GAME["r"]: GAME["r"] = None; KEYS.clear(); ctl.page_at = t; last_frame = 0
+        if GAME["r"]:
+            wake_at = t
+            if t - game_frame >= 33:                  # ~30 frames a second
+                dt = (t - game_frame) / 1000 if game_frame else 0.033; game_frame = t
+                if GAME["r"].update(dt) == "exit":
+                    GAME["r"] = None; KEYS.clear(); ctl.page_at = t; last_frame = 0
+                else:
+                    GAME["r"].draw(g)
+                    fb = bytes(g.to_ssd1306()); LIVE["frame"] = fb; LIVE["n"] += 1; LIVE["asleep"] = False
+                    if scr:
+                        try: scr.show(fb)
+                        except OSError as e:
+                            print("[tidy-oled] screen:", e, file=sys.stderr); scr = None; scr_try = t
+            time.sleep(0.005)
+            continue
+        game_frame = 0
         LIVE["asleep"] = asleep
         if asleep:
             time.sleep(0.04); continue
