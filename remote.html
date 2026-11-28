@@ -42,6 +42,10 @@
   .down .msg { display:block; } .down .live { display:none; }
   footer { font-size:12px; color:var(--mute); text-align:center; }
   .hide { display:none !important; }
+  .link { flex:none; background:none; border:none; padding:2px 4px; font-size:12px; color:var(--acc); text-decoration:underline; cursor:pointer; }
+  #upd { font-size:13px; text-align:center; margin:6px 0 4px; }
+  #upd button { flex:none; margin-top:6px; padding:8px 16px; background:var(--accbg); border-color:var(--acc); color:var(--acc); font-weight:600; }
+  #upd .bad { color:var(--warn); } #upd .ok { color:#3b6d11; }
   details.card summary { cursor:pointer; font-weight:600; font-size:14px; list-style:none; display:flex; justify-content:space-between; }
   details.card summary::after { content:'\25BE'; color:var(--mute); }
   details[open].card summary::after { content:'\25B4'; }
@@ -67,7 +71,7 @@
   </header>
 
   <div class="card msg">
-    Tidy OLED isn't running.<br><br>Start it with <code>sudo systemctl start tidy-oled</code><br>
+    <span id="downmsg">Tidy OLED isn't running.<br><br>Start it with <code>sudo systemctl start tidy-oled</code></span><br>
     <small>(this page keeps trying, so it'll appear by itself)</small>
   </div>
 
@@ -153,7 +157,8 @@
       <div class="hint">Changes work straight away and are kept. Sliders show the level on the screen while you drag.</div>
     </details>
 
-    <footer id="foot">Arrow keys: previous / next &middot; Space: hold &middot; v<span id="ver"></span></footer>
+    <footer id="foot">Arrow keys: previous / next &middot; Space: hold &middot; v<span id="ver"></span> &middot; <button class="link" id="b-check">Check for updates</button></footer>
+    <div id="upd"></div>
   </div>
 </main>
 <script>
@@ -185,7 +190,10 @@ async function pollFrame() {
     const r = await fetch('/frame', { cache: 'no-store' }); const j = await r.json();
     $('app').classList.remove('down');
     if (j.n !== lastN) { lastN = j.n; draw(j.f); }
-  } catch (e) { $('app').classList.add('down'); $('pill').textContent = 'not running'; $('pill').className = 'pill bad'; }
+  } catch (e) {
+    $('app').classList.add('down'); $('pill').textContent = updating ? 'restarting...' : 'not running'; $('pill').className = 'pill bad';
+    if (updating) $('downmsg').innerHTML = 'Installing the update...<br><br>Tidy OLED restarts with the new version in a moment.';
+  }
 }
 
 function buildPages(list) {
@@ -230,7 +238,7 @@ async function pollState() {
     $('b-sw').textContent = st.sw_run ? 'Stop stopwatch' : (st.sw_ms ? 'Carry on' : 'Start stopwatch');
     buildPages(st.pages);
     fillSettings(st.settings);
-    const playing = !!st.game, term = !!st.term, sysmode = !!st.mode && st.mode !== 'ready';
+    const playing = !!st.game, term = !!st.term, sysmode = !!st.mode && !['ready', 'updated'].includes(st.mode);
     $('bezel').classList.toggle('gaming', playing);
     $('c-pages').classList.toggle('hide', playing || term || sysmode);
     $('c-term').classList.toggle('hide', !term);
@@ -239,8 +247,8 @@ async function pollState() {
     $('b-term').title = st.local ? 'A real terminal on the little screen' : 'The terminal only works on the Pi itself';
     if (!st.mode && !st.term && !st.game && (st.dim || st.night)) $('pnote').textContent += st.dim ? (st.night ? ' \u00b7 night, dimmed' : ' \u00b7 dimmed') : ' \u00b7 night';
     if (st.mode) {
-      $('pname').textContent = st.mode === 'boot' ? 'the boot log' : st.mode === 'shutdown' ? 'the shutdown log' : 'Ready';
-      $('pnote').textContent = st.mode === 'ready' ? 'boot finished' : 'live';
+      $('pname').textContent = { boot: 'the boot log', shutdown: 'the shutdown log', ready: 'Ready', update: 'the update', updated: 'Updated' }[st.mode] || st.mode;
+      $('pnote').textContent = st.mode === 'ready' ? 'boot finished' : st.mode === 'updated' ? 'new version' : 'live';
       $('bar').style.width = '100%';
     } else if (term) { $('pname').textContent = 'Terminal'; $('pnote').textContent = 'typing goes to the OLED'; $('bar').style.width = '100%'; }
     $('c-play').classList.toggle('hide', !playing);
@@ -370,6 +378,52 @@ cv.addEventListener('pointerdown', e => {
   clickq.push('c=click&b=' + (e.button === 2 ? 'R' : 'L') + '&x=' + x + '&y=' + y); cflush();
 });
 cv.addEventListener('contextmenu', e => { if (st && st.game) e.preventDefault(); });
+// ---- updates from GitHub
+let updating = false, verAtStart = null, okSince = 0;
+const U = h => { $('upd').innerHTML = h; };
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+$('b-check').onclick = async () => {
+  U('Checking GitHub...');
+  try {
+    const j = await (await fetch('/update/check', { cache: 'no-store' })).json();
+    if (j.error) return U('<span class="bad">' + esc(j.error) + '</span>');
+    if (!j.newer) return U('<span class="ok">You have the newest version (' + esc(j.current) + ').</span>');
+    U('Version <b>' + esc(j.latest) + '</b> is out (you have ' + esc(j.current) + ')' + (j.note ? ':<br><i>' + esc(j.note) + '</i>' : '.') +
+      '<br><button id="b-upd">Update now</button>' + (j.can ? '' : '<br><span class="bad">Run sudo ./install.sh once by hand first, to turn this button on.</span>'));
+    $('b-upd').onclick = startUpdate;
+  } catch (e) { U('<span class="bad">Couldn\'t check.</span>'); }
+};
+async function startUpdate() {
+  U('Starting the update...');
+  try {
+    const j = await (await fetch('/cmd?c=update', { method: 'POST' })).json();
+    if (j.error) return U('<span class="bad">' + esc(j.error) + '</span>');
+    updating = true; verAtStart = st && st.version; watchUpdate();
+  } catch (e) { U('<span class="bad">Couldn\'t start the update.</span>'); }
+}
+async function watchUpdate() {
+  try {
+    const j = await (await fetch('/update/status', { cache: 'no-store' })).json();
+    if (j.state === 'running') U('Updating: ' + esc(j.step || 'working') + '...');
+    else if (j.state === 'failed') { updating = false; U('<span class="bad">The update didn\'t finish:</span><br><small>' + j.tail.map(esc).join('<br>') + '</small>'); return; }
+    else if (j.state === 'ok') {
+      if (j.version !== verAtStart) { location.reload(); return; }          // the new version is running: load its remote
+      okSince = okSince || Date.now();
+      if (Date.now() - okSince > 20000) {                                      // installed, but still the old one running
+        updating = false; U('<span class="ok">The update is installed.</span><br>' + (j.reboot ? 'Restart the Pi once to finish.' : 'Restart the Pi (or Tidy OLED) to start using it.')); return;
+      }
+      U('Finishing...');
+    }
+  } catch (e) { U('Restarting with the new version...'); }
+  setTimeout(watchUpdate, 1000);
+}
+(async () => {                                                             // just updated? say so
+  try {
+    const j = await (await fetch('/update/status', { cache: 'no-store' })).json();
+    if (j.state === 'ok') U('<span class="ok">Updated to version ' + esc(j.version) + '.</span>' + (j.reboot ? '<br>Restart the Pi once to finish.' : ''));
+    if (j.state === 'running') { updating = true; watchUpdate(); }
+  } catch (e) {}
+})();
 addEventListener('blur', () => fetch('/cmd?c=keysclear', { method: 'POST' }).catch(() => {}));
 document.querySelectorAll('.pad button').forEach(b => {
   const k = b.dataset.k;
@@ -381,7 +435,7 @@ $('b-gmenu').onclick = () => post('game', '&name=menu');
 $('b-gquit').onclick = () => post('gamequit');
 $('b-kbd').onclick = () => post('kbd', '&on=' + (st && st.kbd ? 0 : 1));
 // opened big (a browser that ignored the size it was asked for)? shrink to fit the remote
-try { if (window.outerWidth > 760 || window.outerHeight > 900) window.resizeTo(500, 720); } catch (e) {}
+try { if (window.outerWidth > 760 || window.outerHeight > 920) window.resizeTo(500, 760); } catch (e) {}
 (function frameLoop() {                       // ~30 a second while a game is on, 10 otherwise
   pollFrame().finally(() => setTimeout(frameLoop, st && (st.game || st.term || st.mode) ? 30 : 100));
 })();

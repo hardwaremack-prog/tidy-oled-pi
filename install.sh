@@ -30,6 +30,14 @@ chmod +x /opt/tidy-oled/tidy-oled-remote.sh
 [ -f /etc/tidy-oled.ini ] || cp "$SRC/tidy-oled.ini" /etc/tidy-oled.ini
 usermod -aG i2c,gpio,video,input,systemd-journal "$RUN_USER" || true
 
+# the remote's Update button: Tidy OLED may run the updater (and only that) as root
+install -m 755 -o root -g root "$SRC/tidy-oled-update" /usr/local/sbin/tidy-oled-update
+echo "$RUN_USER ALL=(root) NOPASSWD: /usr/local/sbin/tidy-oled-update" > /tmp/tidy-oled.sudoers
+if visudo -cf /tmp/tidy-oled.sudoers >/dev/null; then
+  install -m 440 -o root -g root /tmp/tidy-oled.sudoers /etc/sudoers.d/tidy-oled
+fi
+rm -f /tmp/tidy-oled.sudoers
+
 cat > /etc/systemd/system/tidy-oled.service <<EOF
 [Unit]
 Description=Tidy OLED - the little utility screen
@@ -78,10 +86,10 @@ sudo -u "$RUN_USER" XDG_RUNTIME_DIR=/run/user/$RUN_UID DBUS_SESSION_BUS_ADDRESS=
 echo
 echo "== Looking for the screen"
 i2cdetect -y 1 2>/dev/null | grep -qE " 3c| 3d" && echo "Found it on I2C." || echo "Not seen yet (that's normal before a reboot, or check the 4 wires)."
+systemctl restart tidy-oled
 if [ "$REBOOT" = yes ]; then
   echo "Done. Reboot once to finish:  sudo reboot"
 else
-  systemctl restart tidy-oled
   echo "Done. It's running and will start by itself at boot."
 fi
 echo "Double-click Tidy OLED Remote on the desktop to see and control the screen."

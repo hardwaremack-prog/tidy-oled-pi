@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "1.8"
+VERSION = "1.9"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -57,6 +57,7 @@ CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "f
                "network": {"spike_kb": "500"},
                "pages": {"skip": ""},
                "remote": {"port": "8099", "listen": "127.0.0.1"},
+               "update": {"repo": "https://github.com/hardwaremack-prog/tidy-oled-pi", "branch": "main"},
                "care": {"pixel_shift": "yes", "shift_minutes": "3", "dim_minutes": "5", "dim_contrast": "30",
                         "night": "dim", "night_start": "23:00", "night_end": "07:00"}})
 for p in ("/etc/tidy-oled.ini", os.path.join(HERE, "tidy-oled.ini")):
@@ -1491,6 +1492,66 @@ def remote_state(local=True):
                        "skip": PAGE_NAMES[p] in SKIP} for p in ORDER]}
 
 
+# ====================================================================== updating from GitHub (the remote's Update button)
+UPD_LOG = "/run/tidy-oled-update.log"
+UPD = {"started": 0}
+
+
+def vtuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:4])
+
+
+def update_check():
+    m = re.match(r"https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", CFG["update"]["repo"].strip())
+    if not m:
+        return {"error": "the [update] repo setting isn't a GitHub address"}
+    owner, repo = m.groups(); br = CFG["update"]["branch"].strip() or "main"
+    try:
+        req = urllib.request.Request("https://raw.githubusercontent.com/%s/%s/%s/tidy_oled.py" % (owner, repo, br),
+                                     headers={"User-Agent": "tidy-oled/" + VERSION, "Cache-Control": "no-cache"})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            head = r.read(4000).decode("utf-8", "replace")
+        latest = re.search(r'VERSION = "([^"]+)"', head).group(1)
+    except Exception as e:
+        return {"error": "couldn't reach GitHub (%s)" % e.__class__.__name__}
+    note = ""
+    try:
+        c = fetch_json("https://api.github.com/repos/%s/%s/commits/%s" % (owner, repo, br), 10)
+        note = plain(c["commit"]["message"].split("\n")[0])[:140]
+    except Exception:
+        pass
+    return {"current": VERSION, "latest": latest, "newer": vtuple(latest) > vtuple(VERSION), "note": note,
+            "can": os.path.exists("/etc/sudoers.d/tidy-oled") or os.path.exists("/usr/local/sbin/tidy-oled-update")}
+
+
+def update_status():
+    try:
+        age = time.time() - os.path.getmtime(UPD_LOG)
+        with open(UPD_LOG) as f: lines = [l.rstrip() for l in f if l.strip()]
+    except OSError:
+        return {"state": "none"}
+    done = any(l.startswith("UPDATE-OK") for l in lines); failed = any(l.startswith("UPDATE-FAILED") for l in lines)
+    state = "ok" if done else "failed" if failed else ("running" if age < 600 else "none")
+    if state in ("ok", "failed") and age > 900: state = "none"
+    steps = [l[3:] for l in lines if l.startswith("== ")]
+    return {"state": state, "step": steps[-1] if steps else "", "reboot": any("Reboot once" in l for l in lines),
+            "tail": lines[-6:], "version": VERSION}
+
+
+def update_start():
+    if update_status()["state"] == "running" and time.time() - UPD["started"] < 600:
+        return {"ok": True}
+    try:
+        r = subprocess.run(["sudo", "-n", "/usr/local/sbin/tidy-oled-update"], capture_output=True, text=True, timeout=20)
+    except Exception as e:
+        return {"error": str(e)}
+    if r.returncode != 0:
+        return {"error": (r.stderr.strip().splitlines() or ["the updater couldn't start"])[-1] +
+                         " - run sudo ./install.sh once by hand to turn the Update button on"}
+    UPD["started"] = time.time()
+    return {"ok": True}
+
+
 def remote_server():
     import base64
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1517,6 +1578,10 @@ def remote_server():
                                            "f": base64.b64encode(LIVE["frame"]).decode()}))
             elif u.path == "/state":
                 self.send(200, json.dumps(remote_state(self.local())))
+            elif u.path == "/update/check":
+                self.send(200, json.dumps(update_check()))
+            elif u.path == "/update/status":
+                self.send(200, json.dumps(update_status()))
             else:
                 self.send(404, '{"error":"not found"}')
 
@@ -1529,6 +1594,8 @@ def remote_server():
             c = u.path.strip("/")
             if c == "cmd" and q.get("c"):
                 c = q["c"][0]
+            if c == "update":
+                return self.send(200, json.dumps(update_start()))
             if c in ("next", "prev", "hold", "sw", "swreset", "sleep", "wake", "gamequit"):
                 EV[c] = True
             elif c == "game":
@@ -1618,6 +1685,10 @@ def main():
     signal.signal(signal.SIGUSR2, lambda *a: EV.__setitem__("hold", True))
     sysst = SV.SysState(); journal = SV.Journal(); view = SV.LogView(journal)
     booting = sysst.booting_at_start; ready_until = 0; ready_info = None; shut = False; sys_frame = 0
+    upd_seen = 0; upd_st = None; updated_until = 0; updated_reboot = False
+    us = update_status()                              # just updated (the installer restarted us)? say so
+    if us["state"] == "ok" and time.time() - os.path.getmtime(UPD_LOG) < 120 and not booting:
+        updated_until = ms() + 5000; updated_reboot = us["reboot"]
 
     def on_term(*a):                                  # stopped: at shutdown, a last picture; otherwise screen off
         going = ""
@@ -1734,6 +1805,11 @@ def main():
             else:
                 mode = "boot"
         if mode is None and t < ready_until: mode = "ready"
+        if mode is None and UPD["started"] and time.time() - UPD["started"] < 600:   # installing an update
+            if t - upd_seen > 500:
+                upd_seen = t; upd_st = update_status()
+            if upd_st and upd_st["state"] == "running": mode = "update"
+        if mode is None and t < updated_until: mode = "updated"
         if mode is None and not sysst.stopping and not booting and len(journal.q) > 20:
             journal.q.clear()                         # (not showing the log: don't keep it)
         MODE["m"] = mode
@@ -1746,6 +1822,15 @@ def main():
                 g.clear(); g.color = 1; blink = (t // 400) % 2 == 0
                 if mode == "boot": SV.draw_boot(g, view, sysst, blink)
                 elif mode == "shutdown": SV.draw_shutdown(g, view, sysst, blink)
+                elif mode == "update":
+                    SV.topbar(g, "UPDATING", "NOW v" + VERSION)
+                    g.set_font("f4x6")
+                    for i, line in enumerate((upd_st or {}).get("tail", [])[-8:]):
+                        g.fit(0, 15 + i * 6, re.sub(r"[^\x20-\x7e]", "", line.replace("== ", "> ")))
+                elif mode == "updated":
+                    g.set_font("helvB12"); g.centre(24, "UPDATED")
+                    g.set_font("f6x10"); g.centre(40, "now version " + VERSION)
+                    g.set_font("f5x7"); g.centre(60, "restart the Pi to finish" if updated_reboot else "all done")
                 else: SV.draw_ready(g, ready_info[0], ready_info[1], S.ip, ready_info[2])
                 fb = bytes(g.to_ssd1306()); LIVE["frame"] = fb; LIVE["n"] += 1; LIVE["asleep"] = False
                 if scr:

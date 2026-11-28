@@ -1,0 +1,26 @@
+#!/bin/bash
+# Tidy OLED updater: gets the newest version from GitHub and installs it.
+# The remote's Update button runs this (allowed by /etc/sudoers.d/tidy-oled, for this one file only).
+set -u
+LOG=/run/tidy-oled-update.log
+REPO=$(awk -F= '/^\[update\]/{u=1;next} /^\[/{u=0} u && $1 ~ /^[ \t]*repo[ \t]*$/ {gsub(/[ \t]/,"",$2); print $2}' /etc/tidy-oled.ini 2>/dev/null)
+REPO=${REPO:-https://github.com/hardwaremack-prog/tidy-oled-pi}
+case "$REPO" in https://github.com/*) ;; *) echo "repo must be a https://github.com/ address" >&2; exit 1 ;; esac
+
+if [ -z "${TIDY_INNER:-}" ]; then
+  # run on its own, so it carries on when the installer restarts Tidy OLED
+  echo "== Starting the update" > "$LOG"; chmod 644 "$LOG"
+  exec systemd-run --unit=tidy-oled-update --collect --quiet --setenv=TIDY_INNER=1 /usr/local/sbin/tidy-oled-update
+fi
+
+exec >>"$LOG" 2>&1
+RUN_USER=$(sed -n 's/^User=//p' /etc/systemd/system/tidy-oled.service | head -1)
+echo "== Getting the newest version"
+SRC=$(mktemp -d)
+if git clone -q --depth 1 "$REPO" "$SRC/tidy-oled-pi"; then
+  cd "$SRC/tidy-oled-pi"
+  if SUDO_USER="$RUN_USER" bash ./install.sh; then echo "UPDATE-OK"; else echo "UPDATE-FAILED"; fi
+else
+  echo "UPDATE-FAILED: could not download it (is the Pi online?)"
+fi
+cd /; rm -rf "$SRC"

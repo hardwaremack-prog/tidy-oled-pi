@@ -55,6 +55,7 @@ The installer puts a **Tidy OLED Remote** icon on the desktop and in the menu (A
 - **Jump to a page**: pick any of the 20 pages from the list. Pages with nothing to show yet are greyed out.
 - **Turn screen off / on**
 - **Screen settings**: brightness, dim level, dim after, turn off after, night mode and hours, pixel shift
+- **Check for updates** at the bottom: shows what's new, and **Update now** downloads and installs the newest version from GitHub. Progress shows on the remote and on the OLED, and Tidy OLED restarts on the new version by itself. (The installer lets Tidy OLED run only its own updater as administrator, so this needs no password.)
 - **Stopwatch start / stop / reset** when you're on the stopwatch page, so you don't need a button for it
 - **Games**, the **Terminal** and the **Pi keyboard** switch (see below)
 
