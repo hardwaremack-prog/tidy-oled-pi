@@ -2,6 +2,12 @@
 
 The little 128×64 OLED that TidyOS and The Shelf use on the ESP32 boards, now on a Raspberry Pi 400. It's drawn the same way, with the boards' own fonts and layouts, pixel for pixel. It works on any Pi with the 40-pin header (Pi 400, 500, 5, 4).
 
+<p align="center">
+  <img src="docs/photo-pi400.jpg" alt="Tidy OLED wired to the back of a Raspberry Pi 400" width="62%">
+  <img src="docs/photo-closeup.jpg" alt="Close-up of the OLED showing the CPU page" width="34%">
+</p>
+<p align="center"><i>The real thing: the OLED soldered inline to the Pi 400's back header, showing the CPU page (on hold).</i></p>
+
 ## Easy install
 
 On the Raspberry Pi, open a terminal and paste this one line:
