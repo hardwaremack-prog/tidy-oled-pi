@@ -67,6 +67,23 @@
   .pad .fire { grid-row:span 2; background:var(--accbg); border-color:var(--acc); color:var(--acc); font-weight:600; }
   .hint { font-size:12px; color:var(--mute); margin-top:6px; }
   .hint.bad { color:var(--warn); }
+  .drop { border:2px dashed var(--line); border-radius:10px; padding:14px 10px; text-align:center; color:var(--mute); font-size:14px; cursor:pointer; margin-bottom:8px; }
+  .drop b { color:var(--ink); }
+  .drop.over, body.dragging .drop { border-color:var(--acc); background:var(--accbg); color:var(--acc); }
+  .mnow { display:flex; align-items:center; gap:8px; margin-bottom:8px; font-size:14px; min-height:22px; }
+  .mnow span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mnow small { color:var(--mute); font-variant-numeric:tabular-nums; }
+  .vol { display:flex; align-items:center; gap:8px; margin-top:8px; font-size:13px; color:var(--mute); }
+  .vol input { flex:1; accent-color:var(--acc); }
+  .songs { margin-top:8px; max-height:220px; overflow-y:auto; border:1px solid var(--line); border-radius:10px; }
+  .songs:empty { display:none; }
+  .song { display:flex; align-items:center; gap:6px; padding:5px 6px 5px 10px; font-size:13px; cursor:pointer; border-bottom:1px solid var(--line); }
+  .song:last-child { border-bottom:none; }
+  .song:hover { background:var(--chip); }
+  .song.cur { color:var(--acc); font-weight:600; background:var(--accbg); }
+  .song span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .song button { flex:none; padding:0 8px; font-size:14px; line-height:22px; background:none; border-color:transparent; color:var(--mute); }
+  .song button:hover { color:var(--warn); border-color:var(--line); }
 </style>
 </head>
 <body>
@@ -121,6 +138,23 @@
       </div>
       <div class="hint">Keys: W A S D or arrows &middot; Space fire / drop / launch &middot; W turns blocks &middot; P pause &middot; Esc back<br>
         Mouse on the screen: aim and click to fire &middot; the paddle follows &middot; blocks: left click turns, right click drops &middot; snake: click beside the head</div>
+    </div>
+
+    <div class="card" id="c-midi">
+      <h2>Music while you play</h2>
+      <div class="drop" id="drop"><b>Drop MIDI files here</b><br><small>or click to pick them &middot; .mid .midi .kar</small></div>
+      <input type="file" id="mfile" accept=".mid,.midi,.kar,.rmi,audio/midi,audio/x-midi" multiple class="hide">
+      <div class="mnow"><span id="mname">Nothing playing</span><small id="mtime"></small></div>
+      <div class="row">
+        <button id="m-prev" title="Previous song (F5 in a game)">&#9198;</button>
+        <button id="m-play" title="Play / pause (F6 in a game, Ctrl+Alt+M anywhere)" style="flex:2">&#9654; Play</button>
+        <button id="m-next" title="Next song (F7 in a game, Ctrl+Alt+N anywhere)">&#9197;</button>
+        <button id="m-stop" title="Stop">&#9632;</button>
+        <button id="m-shuf" title="Play the songs in a random order">Shuffle</button>
+      </div>
+      <div class="vol"><span>Volume</span><input type="range" id="m-vol" min="0" max="100"><output id="o-vol"></output></div>
+      <div class="songs" id="songs"></div>
+      <div class="hint" id="mhint"></div>
     </div>
 
     <div class="card hide" id="c-term">
@@ -290,6 +324,8 @@ async function pollState() {
     const kh = $('kbdhint');
     kh.textContent = st.kbd_ok === false ? st.kbd_err : (st.kbd && st.kbd_err) ? st.kbd_err : st.kbd ? 'F4 Bluetooth, F8 hold, F9 next, Ctrl+Alt+G games, Ctrl+Alt+O terminal' : 'off: the Pi keyboard shortcuts do nothing';
     kh.classList.toggle('bad', st.kbd_ok === false || !!(st.kbd && st.kbd_err));
+    if (st.midi) drawMidi(st.midi);
+    $('c-midi').classList.toggle('hide', !st.midi);
   } catch (e) {}
 }
 
@@ -376,6 +412,73 @@ function drawBt(b) {
 $('b-bt').onclick = () => btdo(st && st.bt ? 'close' : 'open');
 $('b-btclose').onclick = () => btdo('close');
 $('b-btscan').onclick = () => btdo('scan');
+
+// ---- music: MIDI files play one after another on the Pi's sound
+function mdo(d, extra) { fetch('/cmd?c=midi&do=' + d + (extra || ''), { method: 'POST' }).catch(() => {}).finally(() => setTimeout(pollState, 150)); }
+let songsKey = '', upMsg = '', upUntil = 0;
+const mmss = t => Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+function drawMidi(m) {
+  $('mname').innerHTML = m.playing ? (m.paused ? 'Paused: ' : '&#9835; ') + '<b>' + esc(m.name) + '</b>' : (m.count ? m.count + ' song' + (m.count === 1 ? '' : 's') + ' ready' : 'No songs yet');
+  $('mtime').textContent = m.playing ? mmss(m.at) : '';
+  $('m-play').innerHTML = m.playing && !m.paused ? '&#10074;&#10074; Pause' : '&#9654; Play';
+  $('m-play').disabled = !m.count;
+  ['m-prev', 'm-next'].forEach(id => $(id).disabled = !m.count);
+  $('m-stop').disabled = !m.playing;
+  $('m-shuf').classList.toggle('on', m.shuffle);
+  const v = $('m-vol'); if (v !== document.activeElement) { v.value = m.vol; $('o-vol').textContent = m.vol; }
+  const key = JSON.stringify([m.files.map(f => f.f), m.cur]);
+  if (key !== songsKey) {
+    songsKey = key; const L = $('songs'); L.innerHTML = '';
+    m.files.forEach(f => {
+      const row = document.createElement('div'); row.className = 'song' + (f.f === m.cur ? ' cur' : '');
+      const nm = document.createElement('span'); nm.textContent = (f.f === m.cur ? '\u266b ' : '') + f.name; nm.title = f.f;
+      const x = document.createElement('button'); x.textContent = '\u00d7'; x.title = 'Remove ' + f.f;
+      x.onclick = e => { e.stopPropagation(); if (confirm('Remove ' + f.name + '?')) mdo('delete', '&name=' + encodeURIComponent(f.f)); };
+      row.onclick = () => mdo('play', '&name=' + encodeURIComponent(f.f));
+      row.append(nm, x); L.appendChild(row);
+    });
+    const c = L.querySelector('.cur'); if (c) c.scrollIntoView({ block: 'nearest' });
+  }
+  const h = $('mhint');
+  if (Date.now() < upUntil) { h.innerHTML = upMsg; h.classList.toggle('bad', upMsg.includes('class="bad"')); }
+  else if (m.err) { h.textContent = m.err; h.classList.add('bad'); }
+  else { h.innerHTML = 'Plays on the Pi\u2019s sound (HDMI or Bluetooth headphones) and goes on to the next song by itself.<br>In a game: Fn+5 back, Fn+6 play / pause, Fn+7 next &middot; anywhere: Ctrl+Alt+M play / pause, Ctrl+Alt+N next &middot; songs live in ' + esc(m.folder); h.classList.remove('bad'); }
+}
+async function upload(list) {
+  const fs = [...list].filter(f => /\.(mid|midi|kar|rmi)$/i.test(f.name));
+  const skipped = list.length - fs.length;
+  if (!fs.length) { upMsg = '<span class="bad">Those aren\u2019t MIDI files (.mid .midi .kar).</span>'; upUntil = Date.now() + 5000; pollState(); return; }
+  const wasEmpty = st && st.midi && !st.midi.count && !st.midi.playing;
+  let ok = 0, bad = [];
+  for (let i = 0; i < fs.length; i++) {
+    upMsg = 'Adding ' + (i + 1) + ' of ' + fs.length + '...'; upUntil = Date.now() + 60000; $('mhint').innerHTML = upMsg; $('mhint').classList.remove('bad');
+    try {
+      const r = await fetch('/midi/upload?name=' + encodeURIComponent(fs[i].name), { method: 'POST', body: fs[i] });
+      const j = await r.json(); if (r.ok) ok++; else bad.push(j.error || fs[i].name);
+    } catch (e) { bad.push(fs[i].name + ' didn\u2019t send'); }
+  }
+  upMsg = (ok ? '<span>Added ' + ok + ' song' + (ok === 1 ? '' : 's') + '.</span> ' : '') + (bad.length ? '<span class="bad">' + bad.slice(0, 3).map(esc).join(' &middot; ') + (bad.length > 3 ? ' &middot; and ' + (bad.length - 3) + ' more' : '') + '</span>' : '') + (skipped ? ' <small>(' + skipped + ' not MIDI, skipped)</small>' : '');
+  upUntil = Date.now() + 6000;
+  if (ok && wasEmpty) mdo('play'); else pollState();
+}
+$('drop').onclick = () => $('mfile').click();
+$('mfile').onchange = e => { if (e.target.files.length) upload(e.target.files); e.target.value = ''; };
+let dragN = 0;                                // a file dropped anywhere on the page goes in (and never opens in the window)
+addEventListener('dragenter', e => { if ([...e.dataTransfer.types].includes('Files')) { dragN++; document.body.classList.add('dragging'); } });
+addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; document.body.classList.remove('dragging'); } });
+addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+addEventListener('drop', e => {
+  e.preventDefault(); dragN = 0; document.body.classList.remove('dragging');
+  if (e.dataTransfer.files.length) upload(e.dataTransfer.files);
+});
+$('m-play').onclick = () => mdo('toggle');
+$('m-next').onclick = () => mdo('next');
+$('m-prev').onclick = () => mdo('prev');
+$('m-stop').onclick = () => mdo('stop');
+$('m-shuf').onclick = () => mdo('shuffle', '&on=' + (st && st.midi && st.midi.shuffle ? 0 : 1));
+(() => { const v = $('m-vol'); let at = 0;
+  v.addEventListener('input', () => { $('o-vol').textContent = v.value; if (Date.now() - at > 200) { at = Date.now(); mdo('vol', '&v=' + v.value); } });
+  v.addEventListener('change', () => mdo('vol', '&v=' + v.value)); })();
 
 // ---- screen settings
 function setv(k, v) { fetch('/cmd?c=set&k=' + k + '&v=' + encodeURIComponent(v), { method: 'POST' }).catch(() => {}); }

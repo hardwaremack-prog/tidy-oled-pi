@@ -23,9 +23,14 @@ $APT update -qq || true
 $APT install -y i2c-tools python3-smbus2 python3-gpiozero python3-evdev python3-pyte playerctl || \
   { $APT install -y i2c-tools python3-pip python3-gpiozero python3-evdev playerctl; pip3 install --break-system-packages smbus2 pyte; }
 
+# the MIDI jukebox in the remote: FluidSynth and a General MIDI sound font (on its own, so the rest still installs)
+$APT install -y fluidsynth fluid-soundfont-gm || echo "   (couldn't install FluidSynth - the music player needs it: sudo apt install fluidsynth fluid-soundfont-gm)"
+# (Debian's FluidSynth package can start its own always-on synth at every login: Tidy OLED starts it only for a song)
+systemctl --global disable fluidsynth.service >/dev/null 2>&1 || true
+
 echo "== Copying to /opt/tidy-oled"
 mkdir -p /opt/tidy-oled
-cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/sysview.py" "$SRC/btview.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" /opt/tidy-oled/
+cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/sysview.py" "$SRC/btview.py" "$SRC/midi.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" /opt/tidy-oled/
 chmod +x /opt/tidy-oled/tidy-oled-remote.sh
 [ -f /etc/tidy-oled.ini ] || cp "$SRC/tidy-oled.ini" /etc/tidy-oled.ini
 usermod -aG i2c,gpio,video,input,systemd-journal,bluetooth "$RUN_USER" || true

@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.0"
+VERSION = "2.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -39,6 +39,7 @@ sys.path.insert(0, HERE)
 import games as GAMES_MOD                             # Snake, Blocks, Bricks, Missile Command
 import sysview as SV                                  # the boot / shutdown screens and the terminal
 import btview as BTV                                  # Bluetooth on the screen (F4)
+import midi as MIDI                                   # the MIDI jukebox (songs dropped into the remote)
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".config", "tidy-oled", "state.json")
 
 WDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -58,6 +59,7 @@ CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "f
                "network": {"spike_kb": "500"},
                "pages": {"skip": ""},
                "remote": {"port": "8099", "listen": "127.0.0.1"},
+               "midi": {"folder": "~/Music/MIDI", "soundfont": ""},
                "update": {"repo": "https://github.com/hardwaremack-prog/tidy-oled-pi", "branch": "main"},
                "care": {"pixel_shift": "yes", "shift_minutes": "3", "dim_minutes": "5", "dim_contrast": "30",
                         "night": "dim", "night_start": "23:00", "night_end": "07:00"}})
@@ -537,6 +539,8 @@ def sys_loop():                                       # once a second: this Pi
                     song = run(["playerctl", "metadata", "--format", "{{artist}} - {{title}}"], 2).strip(" -")
                     if not song:
                         song = os.path.basename(run(["playerctl", "metadata", "xesam:url"], 2))
+                if not song and JB["j"]:
+                    song = JB["j"].now_name()                  # the MIDI jukebox
                 S.song = song
             if n % 15 == 0:                           # new messages on The Shelf, if it runs here
                 try:
@@ -1340,6 +1344,7 @@ MODE = {"m": None}                                    # boot / ready / shutdown,
 KEYS = GAMES_MOD.Keys()
 GAME = {"r": None}                                    # the games' runner while they're open
 KBD = {"on": False, "ok": None, "err": ""}            # the Pi's own keyboard for the games
+JB = {"j": None}                                      # the MIDI jukebox
 
 
 def load_state():
@@ -1438,6 +1443,11 @@ def kbd_loop():
                     EV["game"] = "menu"; continue
                 if ev.value == 1 and ctrl and alt and ev.code == E.KEY_O:
                     EV["term"] = "toggle"; continue
+                if ev.value == 1 and ctrl and alt and ev.code in (E.KEY_M, E.KEY_N) and JB["j"]:   # music: play/pause, next
+                    (JB["j"].toggle if ev.code == E.KEY_M else JB["j"].next)(); continue
+                if GAME["r"] is not None and ev.code in (E.KEY_F5, E.KEY_F6, E.KEY_F7) and JB["j"]:  # music in a game
+                    if ev.value == 1: {E.KEY_F5: JB["j"].prev, E.KEY_F6: JB["j"].toggle, E.KEY_F7: JB["j"].next}[ev.code]()
+                    continue
                 if ev.value == 1 and ev.code == E.KEY_CAPSLOCK:
                     caps = not caps; continue
                 if ev.code == E.KEY_F4 and TERM["t"] is None:                  # F4: Bluetooth on the screen
@@ -1503,6 +1513,7 @@ def remote_state(local=True):
             "term": TERM["t"] is not None, "local": local, "mode": MODE["m"],
             "dim": CARE["dim"], "night": CARE["night"], "settings": SET,
             "bt": BT["b"].state() if BT["b"] else None,
+            "midi": JB["j"].state() if JB["j"] else None,
             "page": PAGE_NAMES[ctl.page], "held": ctl.held, "spike": ctl.spike, "left": left, "len": ctl.page_len, "button": bool(ctl.button),
             "sw_run": ctl.sw_run, "sw_ms": ctl.sw_ms(), "n": LIVE["n"],
             "pages": [{"id": PAGE_NAMES[p], "title": PAGE_TITLES[PAGE_NAMES[p]], "ready": p == P_SW or ctl.ready(p),
@@ -1609,6 +1620,16 @@ def remote_server():
             u = urlparse(self.path); q = parse_qs(u.query, keep_blank_values=True)
             TOUCH["t"] = ms()
             c = u.path.strip("/")
+            if c == "midi/upload":                    # a MIDI file dropped into the remote (the file is the body)
+                j = JB["j"]
+                try: n = int(self.headers.get("Content-Length") or 0)
+                except ValueError: n = 0
+                if not j or n <= 0: return self.send(400, '{"error":"no file"}')
+                if n > MIDI.MAX_BYTES: return self.send(413, json.dumps({"error": "too big (8 MB at most)"}))
+                data = self.rfile.read(n)
+                try: r = j.add((q.get("name") or ["song.mid"])[0], data)
+                except OSError as e: r = {"error": str(e)}
+                return self.send(400 if "error" in r else 200, json.dumps(r))
             if c == "cmd" and q.get("c"):
                 c = q["c"][0]
             if c == "update":
@@ -1662,6 +1683,18 @@ def remote_server():
                     if k in SV.NAMED: TERM["t"].write(("\x1b" if alt else "") + SV.NAMED[k])
                     elif len(k) == 1: TERM["t"].write(SV.chord(k, ctrl, alt))
                     else: TERM["t"].write(k.replace("\r\n", "\r").replace("\n", "\r"))   # pasted text
+            elif c == "midi" and JB["j"]:             # the MIDI jukebox
+                j = JB["j"]; do = (q.get("do") or [""])[0]; name = (q.get("name") or [""])[0]
+                if do == "play": j.play(name or None)
+                elif do in ("toggle", "next", "prev", "stop"): getattr(j, do)()
+                elif do == "shuffle": j.set_shuffle((q.get("on") or ["0"])[0] == "1")
+                elif do == "vol":
+                    try: j.set_volume(int(float((q.get("v") or ["70"])[0])))
+                    except ValueError: return self.send(400, '{"error":"bad volume"}')
+                elif do == "delete" and name:
+                    if not j.remove(name): return self.send(404, '{"error":"no such song"}')
+                else:
+                    return self.send(400, '{"error":"bad music command"}')
             elif c == "goto" and q.get("page") and q["page"][0] in PAGE_NAMES:
                 EV["goto"] = PAGE_NAMES.index(q["page"][0])
             else:
@@ -1695,6 +1728,10 @@ def main():
     threading.Thread(target=net_loop, daemon=True).start()
     ctl = Carousel(); LIVE["ctl"] = ctl
     KBD["on"] = bool(load_state().get("kbd", True))   # on unless it was switched off in the remote
+    try:
+        JB["j"] = MIDI.Jukebox(CFG["midi"]["folder"], CFG["midi"]["soundfont"], STATE_PATH)
+    except Exception as e:
+        print("[tidy-oled] MIDI jukebox can't start (%s)" % e, file=sys.stderr)
     threading.Thread(target=kbd_loop, daemon=True).start()
     game_frame = 0
 

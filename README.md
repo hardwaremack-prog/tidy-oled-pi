@@ -49,7 +49,7 @@ It starts by itself at every boot. To check that the screen is seen, run `i2cdet
 
 ## Pi keyboard shortcuts
 
-These work straight after installing, from any window: **F4** Bluetooth, **F8** hold / pause, **F9** next page, **Ctrl+Alt+G** games, **Ctrl+Alt+O** terminal. While nothing is open, Tidy OLED only watches for these keys and other typing goes through untouched. While a game, the terminal or Bluetooth is open, the keyboard goes to it until you close it. To turn all of them off, use the **Pi keyboard** switch in the remote.
+These work straight after installing, from any window: **F4** Bluetooth, **F8** hold / pause, **F9** next page, **Ctrl+Alt+G** games, **Ctrl+Alt+O** terminal, **Ctrl+Alt+M** music play / pause, **Ctrl+Alt+N** next song. On the Pi 400 and 500 keyboards the F keys are on the number row, so hold **Fn** (F4 = Fn+4). While nothing is open, Tidy OLED only watches for these keys and other typing goes through untouched. While a game, the terminal or Bluetooth is open, the keyboard goes to it until you close it. To turn all of them off, use the **Pi keyboard** switch in the remote.
 
 ## Tidy OLED Remote (the desktop icon)
 
@@ -61,6 +61,7 @@ The installer puts a **Tidy OLED Remote** icon on the desktop and in the menu (A
 - **Screen settings**: brightness, dim level, dim after, turn off after, night mode and hours, pixel shift
 - **Check for updates** at the bottom: shows what's new, and **Update now** downloads and installs the newest version from GitHub. Progress shows on the remote and on the OLED, and Tidy OLED restarts on the new version by itself. (The installer lets Tidy OLED run only its own updater as administrator, so this needs no password.)
 - **Stopwatch start / stop / reset** when you're on the stopwatch page, so you don't need a button for it
+- **Music while you play**: drop MIDI files in and they play one after another (see below)
 - **Games**, the **Terminal** and the **Pi keyboard** switch (see below)
 
 It works even before the screen is wired up. The remote shows "no screen found – mirror only", and the screen is picked up by itself once it's connected. To use the remote from your phone too, set `listen = 0.0.0.0` under `[remote]` in the settings, then open `http://<pi name>.local:8099`.
@@ -105,6 +106,16 @@ How to play:
 - **Blocks:** W or Up turns the piece, A and D move it, S drops it faster, and Space drops it all the way. Clear lines to level up.
 - **Bricks:** A and D move the paddle, and Space launches the ball. Where the ball hits the paddle sets its angle. Each new level has a new pattern.
 - **Missile Command:** move the crosshair with W A S D, and Space fires from the base. Explosions take out incoming missiles, and they chain. Some missiles split from wave 3 on. Save the cities.
+
+## Music while you play (MIDI)
+
+The remote has a **Music while you play** box. Drag MIDI files (`.mid`, `.midi`, `.kar`) from the file manager onto the remote window, or click the box to pick them. The first time you add songs they start playing right away. When a song ends the next one starts by itself, and after the last song it goes back to the first.
+
+- **Play / Pause, back, next, Stop, Shuffle** and **Volume** are in the box. Click a song in the list to play it, and **x** removes it.
+- It plays through the Pi's own sound with FluidSynth and a General MIDI sound font, so it keeps playing with the remote closed. Sound goes to the HDMI screen's speakers or to Bluetooth headphones paired with F4.
+- **In a game:** **Fn+5** back, **Fn+6** play / pause, **Fn+7** next song. **Anywhere:** **Ctrl+Alt+M** play / pause, **Ctrl+Alt+N** next song.
+- The song name shows on the OLED's **Now playing** page.
+- The songs are kept in `~/Music/MIDI`, so you can copy files in there too. You can change the folder and sound font under `[midi]` in `/etc/tidy-oled.ini`.
 
 ## Bluetooth on the screen (F4)
 
