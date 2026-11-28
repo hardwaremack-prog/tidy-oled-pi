@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "1.1"
+VERSION = "1.2"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -51,7 +51,8 @@ CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "f
                "place": {"latitude": "", "longitude": "", "city": ""},
                "shelf": {"url": "http://127.0.0.1:8080"},
                "network": {"spike_kb": "500"},
-               "pages": {"skip": ""}})
+               "pages": {"skip": ""},
+               "remote": {"port": "8099", "listen": "127.0.0.1"}})
 for p in ("/etc/tidy-oled.ini", os.path.join(HERE, "tidy-oled.ini")):
     CFG.read(p)
 
@@ -958,7 +959,7 @@ def draw_stopwatch(ctl):
     if ctl.button:
         g.centre(62, "Hold button 1 s to stop" if ctl.sw_run else "1 s: go on   3 s: reset" if m_s else "Hold button 1 s to start")
     else:
-        g.centre(62, "Add a button to use it")
+        g.centre(62, "Stop it from the remote" if ctl.sw_run else "Go on or reset: remote" if m_s else "Start it from the remote")
     if ctl.sw_run: g.moving = True
 
 
@@ -1168,6 +1169,13 @@ class Carousel:
             if PAGE_NAMES[ORDER[i]] not in SKIP and self.ready(ORDER[i]): break
         self.go(ORDER[i])
 
+    def prev(self):
+        i = ORDER.index(self.page) if self.page in ORDER else 0
+        for _ in range(len(ORDER)):
+            i = (i - 1) % len(ORDER)
+            if PAGE_NAMES[ORDER[i]] not in SKIP and self.ready(ORDER[i]): break
+        self.go(ORDER[i])
+
     def draw(self):
         el = ms() - self.page_at
         g.clear(); g.color = 1; g.moving = False
@@ -1232,15 +1240,107 @@ class Screen:
 def splash(scr, msg):
     g.clear(); g.set_font("helvB12"); g.centre(24, "Tidy OLED")
     g.set_font("f5x7"); g.centre(40, msg)
-    scr.show(g.to_ssd1306())
+    fb = bytes(g.to_ssd1306())
+    LIVE["frame"] = fb; LIVE["n"] += 1
+    if scr:
+        scr.show(fb)
+
+
+# ====================================================================== the screen remote (a little web page, opened by the desktop icon)
+LIVE = {"frame": bytes(1024), "n": 0, "ctl": None, "asleep": False, "screen": False}
+EV = {"next": False, "prev": False, "hold": False, "goto": None, "sw": False, "swreset": False, "sleep": False, "wake": False}
+PAGE_TITLES = {"status": "Status", "watch": "Watch", "now_playing": "Now playing", "earth": "Sunlit earth", "news": "News",
+               "affirmation": "Affirmation", "clock": "Big clock", "weather": "Weather", "temp_graph": "4-day temps",
+               "world_time": "World time", "color": "Color of the day", "cpu_temp": "CPU temp", "messages": "Messages",
+               "stopwatch": "Stopwatch", "cpu_speed": "CPU speed", "power": "Power & voltage", "cores": "Cores",
+               "network": "Network", "top_cpu": "Top CPU", "top_ram": "Top RAM"}
+
+
+def remote_state():
+    ctl = LIVE["ctl"]
+    if not ctl:
+        return {"starting": True}
+    left = 0 if ctl.held else max(0, ctl.page_len - (ms() - ctl.page_at))
+    return {"version": VERSION, "host": S.host, "model": S.model, "screen": LIVE["screen"], "asleep": LIVE["asleep"],
+            "page": PAGE_NAMES[ctl.page], "held": ctl.held, "spike": ctl.spike, "left": left, "len": ctl.page_len, "button": bool(ctl.button),
+            "sw_run": ctl.sw_run, "sw_ms": ctl.sw_ms(), "n": LIVE["n"],
+            "pages": [{"id": PAGE_NAMES[p], "title": PAGE_TITLES[PAGE_NAMES[p]], "ready": p == P_SW or ctl.ready(p),
+                       "skip": PAGE_NAMES[p] in SKIP} for p in ORDER]}
+
+
+def remote_server():
+    import base64
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import urlparse, parse_qs
+    html_path = os.path.join(HERE, "remote.html")
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def send(self, code, body, kind="application/json"):
+            b = body if isinstance(body, bytes) else body.encode()
+            self.send_response(code)
+            self.send_header("Content-Type", kind); self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            if u.path in ("/", "/index.html"):
+                with open(html_path, "rb") as f:
+                    self.send(200, f.read(), "text/html; charset=utf-8")
+            elif u.path == "/frame":
+                self.send(200, json.dumps({"n": LIVE["n"], "asleep": LIVE["asleep"],
+                                           "f": base64.b64encode(LIVE["frame"]).decode()}))
+            elif u.path == "/state":
+                self.send(200, json.dumps(remote_state()))
+            else:
+                self.send(404, '{"error":"not found"}')
+
+        def do_POST(self):
+            u = urlparse(self.path); q = parse_qs(u.query)
+            c = u.path.strip("/")
+            if c == "cmd" and q.get("c"):
+                c = q["c"][0]
+            if c in ("next", "prev", "hold", "sw", "swreset", "sleep", "wake"):
+                EV[c] = True
+            elif c == "goto" and q.get("page") and q["page"][0] in PAGE_NAMES:
+                EV["goto"] = PAGE_NAMES.index(q["page"][0])
+            else:
+                return self.send(400, '{"error":"unknown command"}')
+            self.send(200, '{"ok":true}')
+
+    host = CFG["remote"]["listen"].strip() or "127.0.0.1"
+    port = int(CFG["remote"]["port"])
+    try:
+        srv = ThreadingHTTPServer((host, port), H)
+    except OSError as e:
+        print("[tidy-oled] screen remote can't start on %s:%d (%s)" % (host, port, e), file=sys.stderr); return
+    print("[tidy-oled] screen remote on http://%s:%d" % (host, port), file=sys.stderr)
+    srv.serve_forever()
+
+
+def connect_screen():
+    try:
+        scr = Screen(); LIVE["screen"] = True; return scr
+    except Exception as e:                            # no screen (yet): keep going, the remote still shows it
+        LIVE["screen"] = False
+        print("[tidy-oled] no screen on I2C (%s) - running without it" % e, file=sys.stderr)
+        return None
 
 
 def main():
-    scr = Screen()
-    splash(scr, "starting on " + model_name().title().replace("Pi", "Pi"))
+    scr = connect_screen(); scr_try = ms()
+    threading.Thread(target=remote_server, daemon=True).start()
+    splash(scr, "starting on " + model_name().title())
     threading.Thread(target=sys_loop, daemon=True).start()
     threading.Thread(target=net_loop, daemon=True).start()
-    ctl = Carousel()
+    ctl = Carousel(); LIVE["ctl"] = ctl
+
+    def power(on):
+        if scr:
+            try: scr.power(on)
+            except OSError: pass
 
     btn = None
     pin = CFG["screen"]["button_gpio"].strip()
@@ -1250,62 +1350,82 @@ def main():
             btn = Button(int(pin), pull_up=True, bounce_time=None)
         except Exception as e:
             print("[tidy-oled] no button on GPIO %s (%s)" % (pin, e), file=sys.stderr)
-    ev = {"next": False, "hold": False}
-    signal.signal(signal.SIGUSR1, lambda *a: ev.__setitem__("next", True))
-    signal.signal(signal.SIGUSR2, lambda *a: ev.__setitem__("hold", True))
-    signal.signal(signal.SIGTERM, lambda *a: (scr.power(False), os._exit(0)))
+    signal.signal(signal.SIGUSR1, lambda *a: EV.__setitem__("next", True))
+    signal.signal(signal.SIGUSR2, lambda *a: EV.__setitem__("hold", True))
+    signal.signal(signal.SIGTERM, lambda *a: (power(False), os._exit(0)))
+
+    def stopwatch(reset=False):
+        if reset: ctl.sw_run = False; ctl.sw_acc = 0
+        elif ctl.sw_run: ctl.sw_acc += ms() - ctl.sw_start; ctl.sw_run = False
+        else: ctl.sw_start = ms(); ctl.sw_run = True
 
     sleep_ms = int(float(CFG["screen"]["sleep_minutes"] or 0) * 60000)
     was_down = swallow = False; down_at = tap_at = 0
-    last_frame = last_sec = 0; wake_at = ms(); asleep = False; last_unread = 0
+    last_frame = last_sec = 0; wake_at = ms(); asleep = False; last_unread = 0; off_by_hand = False
     spike_b = float(CFG["network"]["spike_kb"] or 0) * 1024; spike_last = spike_quiet = 0
     time.sleep(1.2)
     ctl.go(P_STATUS)
     while True:
         t = ms()
+        if scr is None and t - scr_try > 15000:      # plugged in later? find it
+            scr_try = t; scr = connect_screen()
+            if scr and asleep: power(False)
         down = bool(btn and btn.is_pressed)
         if btn and not ctl.button:
             ctl.button = True
         if down and not was_down:
             down_at = t; wake_at = t
             if asleep:
-                scr.power(True); asleep = False; swallow = True; last_frame = 0
+                power(True); asleep = False; off_by_hand = False; swallow = True; last_frame = 0
         if not down and was_down:
             held = t - down_at
             if swallow: swallow = False
             elif held >= 3000:
-                if ctl.page == P_SW: ctl.sw_run = False; ctl.sw_acc = 0
+                if ctl.page == P_SW: stopwatch(reset=True)
             elif held >= 1000:
-                if ctl.page == P_SW:
-                    if ctl.sw_run: ctl.sw_acc += t - ctl.sw_start; ctl.sw_run = False
-                    else: ctl.sw_start = t; ctl.sw_run = True
-            elif tap_at and t - tap_at < 450: tap_at = 0; ev["next"] = True    # two taps: next page
+                if ctl.page == P_SW: stopwatch()
+            elif tap_at and t - tap_at < 450: tap_at = 0; EV["next"] = True    # two taps: next page
             else: tap_at = t
-        if tap_at and not down and t - tap_at >= 450: tap_at = 0; ev["hold"] = True   # one tap: hold / let go
+        if tap_at and not down and t - tap_at >= 450: tap_at = 0; EV["hold"] = True   # one tap: hold / let go
         was_down = down
 
+        # from the remote: the screen off / on by hand
+        if EV["sleep"]:
+            EV["sleep"] = False
+            if not asleep: power(False); asleep = True; off_by_hand = True
+        if EV["wake"]:
+            EV["wake"] = False; wake_at = t
+            if asleep: power(True); asleep = False; off_by_hand = False; last_frame = 0
         # the screen sleeps after a while without a press (not while music plays; a new message wakes it)
         if S.unread > last_unread or S.song or ctl.spike: wake_at = t
         last_unread = S.unread
-        if ev["next"] or ev["hold"]:
+        if any(EV[k] for k in ("next", "prev", "hold", "sw", "swreset")) or EV["goto"] is not None:
             wake_at = t
-            if asleep: scr.power(True); asleep = False; last_frame = 0
+            if asleep: power(True); asleep = False; off_by_hand = False; last_frame = 0
         if sleep_ms and not asleep and t - wake_at > sleep_ms:
-            scr.power(False); asleep = True
-        if sleep_ms and asleep and t - wake_at < sleep_ms:
-            scr.power(True); asleep = False
+            power(False); asleep = True
+        if sleep_ms and asleep and not off_by_hand and t - wake_at < sleep_ms:
+            power(True); asleep = False
+        LIVE["asleep"] = asleep
         if asleep:
             time.sleep(0.04); continue
 
         redraw = False
-        if ev["next"]:
-            ev["next"] = False
+        if EV["next"] or EV["prev"]:
+            back = EV["prev"]; EV["next"] = EV["prev"] = False
             if ctl.spike: ctl.spike = False; spike_quiet = t + 60000   # moved on by hand: no jumping back for a minute
-            ctl.next(); redraw = True
-        if ev["hold"]:
-            ev["hold"] = False; ctl.held = not ctl.held; ctl.note_at = ms() | 1
+            ctl.prev() if back else ctl.next(); redraw = True
+        if EV["goto"] is not None:
+            p = EV["goto"]; EV["goto"] = None
+            if ctl.spike: ctl.spike = False; spike_quiet = t + 60000
+            ctl.go(p); redraw = True
+            if p == P_SW and not ctl.button: ctl.held = True   # no button: the remote runs it, so stay there
+        if EV["hold"]:
+            EV["hold"] = False; ctl.held = not ctl.held; ctl.note_at = ms() | 1
             if not ctl.held: ctl.page_at = ms()
             redraw = True
+        if EV["sw"] or EV["swreset"]:
+            stopwatch(reset=EV["swreset"]); EV["sw"] = EV["swreset"] = False; redraw = True
         # a burst of network traffic: jump to the network page while it lasts, then carry on 5 s after it calms
         busy = spike_b > 0 and max(S.rx, S.tx) >= spike_b
         if busy and not ctl.spike and not ctl.held and t >= spike_quiet and "network" not in SKIP:
@@ -1315,15 +1435,18 @@ def main():
             elif busy: spike_last = t; ctl.page_at = t
             elif t - spike_last > 5000: ctl.spike = False; ctl.next(); redraw = True
         if not ctl.held and t - ctl.page_at >= ctl.page_len: ctl.next(); redraw = True
-        if not ctl.ready(ctl.page) and ctl.page != P_STATUS: ctl.next(); redraw = True
+        if not ctl.held and not ctl.ready(ctl.page) and ctl.page != P_STATUS: ctl.next(); redraw = True
         if redraw or (g.moving and t - last_frame >= 50) or t - last_sec >= 1000:
             last_frame = t
             if t - last_sec >= 1000: last_sec = t
             ctl.draw()
-            try:
-                scr.show(g.to_ssd1306())
-            except OSError as e:
-                print("[tidy-oled] screen:", e, file=sys.stderr); time.sleep(1)
+            fb = bytes(g.to_ssd1306())
+            LIVE["frame"] = fb; LIVE["n"] += 1
+            if scr:
+                try:
+                    scr.show(fb)
+                except OSError as e:
+                    print("[tidy-oled] screen:", e, file=sys.stderr); scr = None; scr_try = t
         time.sleep(0.01 if g.moving else 0.04)
 
 

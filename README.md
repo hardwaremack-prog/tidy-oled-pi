@@ -47,6 +47,19 @@ sudo reboot          # only the first time (it turns on I2C at 400 kHz)
 
 It starts by itself at every boot. To check that the screen is seen, run `i2cdetect -y 1`; it should show `3c`.
 
+## Tidy OLED Remote (the desktop icon)
+
+The installer puts a **Tidy OLED Remote** icon on the desktop and in the menu (Accessories / System Tools). Double-click it and a window opens that shows the screen **live, pixel for pixel** (like the screen on The Shelf's Home page), with:
+
+- **Previous / Hold this page / Next** (or the arrow keys and Space)
+- **Jump to a page**: click any of the 20 pages. Pages with nothing to show yet are greyed out.
+- **Turn screen off / on**
+- **Stopwatch start / stop / reset** when you're on the stopwatch page, so you don't need a button for it
+
+It works even before the screen is wired up. The remote shows "no screen found – mirror only", and the screen is picked up by itself once it's connected. To use the remote from your phone too, set `listen = 0.0.0.0` under `[remote]` in the settings, then open `http://<pi name>.local:8099`.
+
+![The remote](docs/remote.png)
+
 ## The button (does what BOOT does on the boards)
 
 - **tap once**: hold this page (HOLD shows in the corner), tap again to let the pages turn

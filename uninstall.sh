@@ -5,4 +5,8 @@ systemctl disable --now tidy-oled 2>/dev/null
 rm -f /etc/systemd/system/tidy-oled.service
 systemctl daemon-reload
 rm -rf /opt/tidy-oled
+rm -f /usr/share/applications/tidy-oled-remote.desktop
+U="${SUDO_USER:-pi}"; H="$(getent passwd "$U" | cut -d: -f6)"
+D="$(sudo -u "$U" xdg-user-dir DESKTOP 2>/dev/null)"; [ -n "$D" ] || D="$H/Desktop"
+rm -f "$D/tidy-oled-remote.desktop"
 echo "Removed. (Your settings are still in /etc/tidy-oled.ini; delete it too if you like.)"

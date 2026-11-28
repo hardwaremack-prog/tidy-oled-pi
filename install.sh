@@ -22,7 +22,8 @@ apt-get install -y i2c-tools python3-smbus2 python3-gpiozero playerctl || \
 
 echo "== Copying to /opt/tidy-oled"
 mkdir -p /opt/tidy-oled
-cp "$SRC/tidy_oled.py" "$SRC/oled_data.json" /opt/tidy-oled/
+cp "$SRC/tidy_oled.py" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" /opt/tidy-oled/
+chmod +x /opt/tidy-oled/tidy-oled-remote.sh
 [ -f /etc/tidy-oled.ini ] || cp "$SRC/tidy-oled.ini" /etc/tidy-oled.ini
 usermod -aG i2c,gpio,video "$RUN_USER" || true
 
@@ -47,6 +48,26 @@ EOF
 systemctl daemon-reload
 systemctl enable tidy-oled
 
+echo "== Adding the Tidy OLED Remote icon (desktop and menu)"
+DESKTOP_ENTRY="[Desktop Entry]
+Type=Application
+Name=Tidy OLED Remote
+Comment=See the little OLED screen live and control it
+Exec=/opt/tidy-oled/tidy-oled-remote.sh
+Icon=/opt/tidy-oled/tidy-oled.svg
+Terminal=false
+Categories=Utility;System;"
+echo "$DESKTOP_ENTRY" > /usr/share/applications/tidy-oled-remote.desktop
+RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
+DESK="$(sudo -u "$RUN_USER" xdg-user-dir DESKTOP 2>/dev/null)"
+[ -n "$DESK" ] && [ "$DESK" != "$RUN_HOME" ] || DESK="$RUN_HOME/Desktop"
+mkdir -p "$DESK"
+echo "$DESKTOP_ENTRY" > "$DESK/tidy-oled-remote.desktop"
+chown "$RUN_USER": "$DESK" "$DESK/tidy-oled-remote.desktop"
+chmod +x "$DESK/tidy-oled-remote.desktop"
+sudo -u "$RUN_USER" XDG_RUNTIME_DIR=/run/user/$RUN_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$RUN_UID/bus \
+  gio set "$DESK/tidy-oled-remote.desktop" metadata::trusted true 2>/dev/null || true
+
 echo
 echo "== Looking for the screen"
 i2cdetect -y 1 2>/dev/null | grep -qE " 3c| 3d" && echo "Found it on I2C." || echo "Not seen yet (that's normal before a reboot, or check the 4 wires)."
@@ -56,4 +77,5 @@ else
   systemctl restart tidy-oled
   echo "Done. It's running and will start by itself at boot."
 fi
+echo "Double-click Tidy OLED Remote on the desktop to see and control the screen."
 echo "Settings: /etc/tidy-oled.ini   (then: sudo systemctl restart tidy-oled)"

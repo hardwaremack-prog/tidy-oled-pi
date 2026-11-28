@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tidy OLED remote</title>
+<style>
+  :root { --bg:#f4f3ef; --card:#fff; --ink:#22221f; --mute:#6b6a64; --line:#dddbd3; --chip:#f1efe8; --acc:#2f7fd6; --accbg:#e6f1fb; --warn:#a32d2d; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1b1b19; --card:#262624; --ink:#ecebe6; --mute:#a3a198; --line:#3a3a37; --chip:#30302d; --acc:#6aa9ee; --accbg:#1d3550; --warn:#f09595; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:620px; margin:0 auto; padding:16px; }
+  header { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+  header h1 { font-size:18px; font-weight:600; margin:0; }
+  header .who { color:var(--mute); font-size:13px; }
+  .pill { margin-left:auto; font-size:12px; padding:3px 10px; border-radius:20px; background:var(--chip); color:var(--mute); white-space:nowrap; }
+  .pill.ok { background:#eaf3de; color:#27500a; } .pill.bad { background:#fcebeb; color:#791f1f; }
+  @media (prefers-color-scheme: dark) { .pill.ok { background:#27500a; color:#c0dd97; } .pill.bad { background:#501313; color:#f7c1c1; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:12px; }
+  .bezel { background:#0b0b0c; border-radius:12px; padding:18px; position:relative; }
+  canvas { display:block; width:100%; image-rendering:pixelated; border-radius:2px; }
+  .off { position:absolute; inset:0; display:none; align-items:center; justify-content:center; color:#888; font-size:14px; }
+  .asleep canvas { opacity:.15; } .asleep .off { display:flex; }
+  .bar { height:4px; background:var(--line); border-radius:2px; margin-top:12px; overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; background:var(--acc); transition:width .25s linear; }
+  .now { display:flex; justify-content:space-between; margin-top:8px; font-size:13px; color:var(--mute); }
+  .now b { color:var(--ink); font-weight:600; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  button { font:inherit; font-size:14px; border:1px solid var(--line); background:var(--chip); color:var(--ink); border-radius:10px; padding:10px 14px; cursor:pointer; flex:1; min-width:0; }
+  button:hover { border-color:var(--mute); } button:active { transform:translateY(1px); }
+  button.on { background:var(--accbg); border-color:var(--acc); color:var(--acc); }
+  button:disabled { opacity:.4; cursor:default; }
+  #sw { margin-top:8px; display:none; } #sw.show { display:flex; }
+  h2 { font-size:13px; font-weight:600; color:var(--mute); margin:0 0 10px; text-transform:none; }
+  .pages { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:6px; }
+  .pages button { flex:none; text-align:left; padding:8px 10px; font-size:13px; }
+  .pages button.cur { background:var(--accbg); border-color:var(--acc); color:var(--acc); font-weight:600; }
+  .pages button.skip { text-decoration:line-through; }
+  .msg { display:none; text-align:center; padding:30px 10px; color:var(--mute); }
+  .msg code { background:var(--chip); padding:2px 6px; border-radius:6px; color:var(--ink); }
+  .down .msg { display:block; } .down .live { display:none; }
+  footer { font-size:12px; color:var(--mute); text-align:center; }
+</style>
+</head>
+<body>
+<main id="app" class="down">
+  <header>
+    <h1>Tidy OLED</h1><span class="who" id="who"></span>
+    <span class="pill" id="pill">connecting...</span>
+  </header>
+
+  <div class="card msg">
+    Tidy OLED isn't running.<br><br>Start it with <code>sudo systemctl start tidy-oled</code><br>
+    <small>(this page keeps trying, so it'll appear by itself)</small>
+  </div>
+
+  <div class="live">
+    <div class="card">
+      <div class="bezel" id="bezel">
+        <canvas id="scr" width="512" height="256" aria-label="The OLED screen, live"></canvas>
+        <div class="off">The screen is off</div>
+      </div>
+      <div class="bar"><i id="bar"></i></div>
+      <div class="now"><span>Showing <b id="pname">-</b></span><span id="pnote"></span></div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <button id="b-prev" title="Left arrow">&#9664; Previous</button>
+        <button id="b-hold" title="Space">Hold this page</button>
+        <button id="b-next" title="Right arrow">Next &#9654;</button>
+      </div>
+      <div class="row" id="sw">
+        <button id="b-sw">Start stopwatch</button>
+        <button id="b-swr">Reset</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="b-power">Turn screen off</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Jump to a page</h2>
+      <div class="pages" id="pages"></div>
+    </div>
+    <footer>Arrow keys: previous / next &middot; Space: hold &middot; v<span id="ver"></span></footer>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const cv = $('scr'), cx = cv.getContext('2d');
+const S = 4, BLUE = '#78c8ff', YELLOW = '#ffd640', DIM = '#121417';
+let lastN = -1, st = null, pagesBuilt = '';
+
+function draw(b64) {
+  const raw = atob(b64);
+  cx.fillStyle = '#000'; cx.fillRect(0, 0, 512, 256);
+  for (let p = 0; p < 8; p++) for (let x = 0; x < 128; x++) {
+    const v = raw.charCodeAt(p * 128 + x);
+    for (let k = 0; k < 8; k++) {
+      const y = p * 8 + k;
+      cx.fillStyle = (v >> k) & 1 ? (y >= 48 ? YELLOW : BLUE) : DIM;
+      cx.fillRect(x * S, y * S, S - 1, S - 1);
+    }
+  }
+}
+
+async function post(c, extra) {
+  try { await fetch('/cmd?c=' + c + (extra || ''), { method: 'POST' }); } catch (e) {}
+  setTimeout(pollState, 120);
+}
+
+async function pollFrame() {
+  try {
+    const r = await fetch('/frame', { cache: 'no-store' }); const j = await r.json();
+    $('app').classList.remove('down');
+    if (j.n !== lastN) { lastN = j.n; draw(j.f); }
+  } catch (e) { $('app').classList.add('down'); $('pill').textContent = 'not running'; $('pill').className = 'pill bad'; }
+}
+
+function buildPages(list) {
+  const key = list.map(p => p.id + p.ready + p.skip).join();
+  if (key === pagesBuilt) return;
+  pagesBuilt = key;
+  $('pages').innerHTML = '';
+  list.forEach(p => {
+    const b = document.createElement('button');
+    b.textContent = p.title; b.dataset.id = p.id;
+    b.disabled = !p.ready;
+    if (p.skip) { b.classList.add('skip'); b.title = 'Turned off in settings (you can still jump to it)'; }
+    if (!p.ready) b.title = 'Nothing to show yet';
+    b.onclick = () => post('goto', '&page=' + p.id);
+    $('pages').appendChild(b);
+  });
+}
+
+async function pollState() {
+  try {
+    const r = await fetch('/state', { cache: 'no-store' }); st = await r.json();
+    if (st.starting) return;
+    $('who').textContent = st.host + ' · ' + st.model;
+    $('ver').textContent = st.version;
+    $('pill').textContent = st.screen ? 'screen connected' : 'no screen found – mirror only';
+    $('pill').className = 'pill ' + (st.screen ? 'ok' : 'bad');
+    $('bezel').classList.toggle('asleep', st.asleep);
+    $('b-power').textContent = st.asleep ? 'Turn screen on' : 'Turn screen off';
+    $('b-hold').textContent = st.held ? 'Let pages turn' : 'Hold this page';
+    $('b-hold').classList.toggle('on', st.held);
+    const cur = st.pages.find(p => p.id === st.page);
+    $('pname').textContent = cur ? cur.title : st.page;
+    $('pnote').textContent = st.asleep ? 'screen off' : st.held ? 'held' : st.spike ? 'network busy' : 'next in ' + Math.ceil(st.left / 1000) + ' s';
+    const len = st.len || 10000;
+    $('bar').style.width = st.held || st.asleep ? '100%' : (100 - Math.min(100, st.left / len * 100)) + '%';
+    const onSw = st.page === 'stopwatch';
+    $('sw').classList.toggle('show', onSw);
+    $('b-sw').textContent = st.sw_run ? 'Stop stopwatch' : (st.sw_ms ? 'Carry on' : 'Start stopwatch');
+    buildPages(st.pages);
+    document.querySelectorAll('#pages button').forEach(b => b.classList.toggle('cur', b.dataset.id === st.page));
+  } catch (e) {}
+}
+
+$('b-prev').onclick = () => post('prev');
+$('b-next').onclick = () => post('next');
+$('b-hold').onclick = () => post('hold');
+$('b-sw').onclick = () => post('sw');
+$('b-swr').onclick = () => post('swreset');
+$('b-power').onclick = () => post(st && st.asleep ? 'wake' : 'sleep');
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') post('next');
+  else if (e.key === 'ArrowLeft') post('prev');
+  else if (e.key === ' ') { e.preventDefault(); post('hold'); }
+});
+setInterval(pollFrame, 100);
+setInterval(pollState, 500);
+pollFrame(); pollState();
+</script>
+</body>
+</html>
