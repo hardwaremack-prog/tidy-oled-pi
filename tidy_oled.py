@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "1.7"
+VERSION = "1.8"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1437,6 +1437,18 @@ def kbd_loop():
                     EV["term"] = "toggle"; continue
                 if ev.value == 1 and ev.code == E.KEY_CAPSLOCK:
                     caps = not caps; continue
+                if ev.code in (E.KEY_F8, E.KEY_F9) and TERM["t"] is None:     # F8 / F9: the screen's buttons
+                    if ev.value == 1:
+                        TOUCH["t"] = ms()
+                        if GAME["r"] is not None:
+                            KEYS.tap("pause" if ev.code == E.KEY_F8 else "quit")
+                        elif ev.code == E.KEY_F9:
+                            EV["prev" if shift else "next"] = True
+                        elif LIVE["ctl"] is not None and LIVE["ctl"].page == P_SW:
+                            EV["swreset" if shift else "sw"] = True
+                        elif not shift:
+                            EV["hold"] = True
+                    continue
                 t = TERM["t"]
                 if t is not None:                     # typing into the terminal (held keys repeat)
                     if ev.value in (1, 2):

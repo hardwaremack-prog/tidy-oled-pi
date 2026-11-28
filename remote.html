@@ -258,7 +258,7 @@ async function pollState() {
     $('b-kbd').classList.toggle('on', st.kbd);
     $('b-kbd').disabled = st.kbd_ok === false;
     const kh = $('kbdhint');
-    kh.textContent = st.kbd_ok === false ? st.kbd_err : (st.kbd && st.kbd_err) ? st.kbd_err : st.kbd ? 'Ctrl+Alt+G games, Ctrl+Alt+O terminal' : 'turn on for Ctrl+Alt+G / Ctrl+Alt+O';
+    kh.textContent = st.kbd_ok === false ? st.kbd_err : (st.kbd && st.kbd_err) ? st.kbd_err : st.kbd ? 'F9 next, F8 hold, Ctrl+Alt+G games, Ctrl+Alt+O terminal' : 'turn on for F8 / F9 and Ctrl+Alt+G / Ctrl+Alt+O';
     kh.classList.toggle('bad', st.kbd_ok === false || !!(st.kbd && st.kbd_err));
   } catch (e) {}
 }

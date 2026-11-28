@@ -101,6 +101,19 @@ How to play:
 - **Bricks:** A and D move the paddle, and Space launches the ball. Where the ball hits the paddle sets its angle. Each new level has a new pattern.
 - **Missile Command:** move the crosshair with W A S D, and Space fires from the base. Explosions take out incoming missiles, and they chain. Some missiles split from wave 3 on. Save the cities.
 
+## F8 and F9: buttons on the Pi 400's keyboard
+
+With **Pi keyboard** on in the remote, F8 and F9 work as the screen's buttons, whatever window you're in:
+
+| Key | Pages | Stopwatch page | Games |
+|---|---|---|---|
+| **F9** | next page | next page | back to the menu |
+| **Shift+F9** | previous page | previous page | |
+| **F8** | hold this page / let them turn | start / stop | pause / resume |
+| **Shift+F8** | | reset | |
+
+Either one also wakes or brightens the screen. They're left alone while the OLED terminal is open, so programs in it can use them.
+
 ## The button (does what BOOT does on the boards)
 
 - **tap once**: hold this page (HOLD shows in the corner), tap again to let the pages turn
