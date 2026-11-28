@@ -204,6 +204,7 @@ async function pollState() {
     $('b-term').classList.toggle('on', term);
     $('b-term').disabled = !st.local;
     $('b-term').title = st.local ? 'A real terminal on the little screen' : 'The terminal only works on the Pi itself';
+    if (!st.mode && !st.term && !st.game && (st.dim || st.night)) $('pnote').textContent += st.dim ? (st.night ? ' \u00b7 night, dimmed' : ' \u00b7 dimmed') : ' \u00b7 night';
     if (st.mode) {
       $('pname').textContent = st.mode === 'boot' ? 'the boot log' : st.mode === 'shutdown' ? 'the shutdown log' : 'Ready';
       $('pnote').textContent = st.mode === 'ready' ? 'boot finished' : 'live';

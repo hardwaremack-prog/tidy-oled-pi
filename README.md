@@ -102,6 +102,15 @@ How to play:
 
 No button? `sudo systemctl kill -s USR1 tidy-oled` goes to the next page, and `-s USR2` holds or lets go.
 
+## Looking after the screen
+
+OLEDs wear where pixels stay lit, so Tidy OLED looks after its screen. All of these can be changed under `[care]` in the settings:
+
+- **Pixel shift:** every 3 minutes the whole picture moves by 1 pixel, cycling through 4 positions, so the lines that never move don't always wear the same pixels. It's off during games, the terminal and the boot screens.
+- **Auto-dim:** after 5 minutes with nothing happening, the screen drops to low brightness. A button press, the remote, a key, a new message, music playing or a network burst brings full brightness straight back.
+- **Night mode:** dim from 11pm to 7am. Set `night = off` to turn the screen off at night instead (any press lights it for a minute), or `night = no` to leave it alone.
+- Lowering the everyday brightness (`contrast` under `[screen]`, for example 120 instead of 207) makes it last noticeably longer, and `sleep_minutes` turns it off completely after a while.
+
 ## Settings: `/etc/tidy-oled.ini`
 
 Screen address (0x3C / 0x3D), pages to leave out (`skip = news, world_time`), how busy the network must be to jump to its page, `driver = sh1106` for the 1.3" screens, `flip = yes` if it's upside down, brightness, sleep after X minutes, the button's pin, your own latitude/longitude for weather, and The Shelf's address. After a change, run `sudo systemctl restart tidy-oled`.

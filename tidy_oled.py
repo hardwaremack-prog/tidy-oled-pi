@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "1.4"
+VERSION = "1.5"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -56,7 +56,9 @@ CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "f
                "shelf": {"url": "http://127.0.0.1:8080"},
                "network": {"spike_kb": "500"},
                "pages": {"skip": ""},
-               "remote": {"port": "8099", "listen": "127.0.0.1"}})
+               "remote": {"port": "8099", "listen": "127.0.0.1"},
+               "care": {"pixel_shift": "yes", "shift_minutes": "3", "dim_minutes": "5", "dim_contrast": "10",
+                        "night": "dim", "night_start": "23:00", "night_end": "07:00"}})
 for p in ("/etc/tidy-oled.ini", os.path.join(HERE, "tidy-oled.ini")):
     CFG.read(p)
 
@@ -1216,6 +1218,7 @@ class Screen:
         self.cmds([0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0x8D, 0x14, 0x20, 0x02 if self.sh1106 else 0x00, seg, com,
                    0xDA, 0x12, 0x81, contrast, 0xD9, 0xF1, 0xDB, 0x40, 0xA4, 0xA6, 0x2E, 0xAF])
         self.big = True
+        self.level = contrast
 
     def cmds(self, lst):
         self.bus.i2c_rdwr(self.msg.write(self.addr, [0x00] + list(lst)))
@@ -1223,7 +1226,33 @@ class Screen:
     def _data(self, chunk):
         self.bus.i2c_rdwr(self.msg.write(self.addr, b"\x40" + bytes(chunk)))
 
+    shift = (0, 0)
+    level = None
+
+    def set_level(self, v):
+        """Brightness 0-255. Low levels also lower the pre-charge and VCOMH, for a properly dim screen."""
+        v = max(0, min(255, int(v)))
+        if v == self.level: return
+        self.level = v
+        if v < 40: self.cmds([0xD9, 0x11, 0xDB, 0x00, 0x81, v])
+        else: self.cmds([0xD9, 0xF1, 0xDB, 0x40, 0x81, v])
+
+    @staticmethod
+    def shifted(buf, dx, dy):
+        """The picture moved dx right / dy down (0 or 1), in the screen's 8-pages-of-columns layout."""
+        if not dx and not dy: return buf
+        out = bytearray(1024)
+        for x in range(128):
+            sx = x - dx
+            if not 0 <= sx < 128: continue
+            col = 0
+            for p in range(8): col |= buf[p * 128 + sx] << (8 * p)
+            col = (col << dy) & 0xFFFFFFFFFFFFFFFF
+            for p in range(8): out[p * 128 + x] = (col >> (8 * p)) & 0xFF
+        return bytes(out)
+
     def show(self, buf):
+        buf = self.shifted(buf, *self.shift)
         if self.sh1106:                               # page by page, the panel starts 2 columns in
             for p in range(8):
                 self.cmds([0xB0 + p, 0x02, 0x10]); self._data(buf[p * 128:(p + 1) * 128])
@@ -1255,6 +1284,8 @@ LIVE = {"frame": bytes(1024), "n": 0, "ctl": None, "asleep": False, "screen": Fa
 EV = {"next": False, "prev": False, "hold": False, "goto": None, "sw": False, "swreset": False, "sleep": False, "wake": False,
       "game": None, "gamequit": False, "term": None}
 TERM = {"t": None}                                    # the terminal on the screen, while it's open
+TOUCH = {"t": 0}                                      # the last time someone pressed something (remote or keyboard)
+CARE = {"dim": False, "night": False}                 # for the remote
 MODE = {"m": None}                                    # boot / ready / shutdown, for the remote
 KEYS = GAMES_MOD.Keys()
 GAME = {"r": None}                                    # the games' runner while they're open
@@ -1338,6 +1369,7 @@ def kbd_loop():
                 devs.pop(d.path, None); continue
             for ev in evs:
                 if ev.type != E.EV_KEY: continue
+                if GAME["r"] is not None or TERM["t"] is not None: TOUCH["t"] = ms()
                 if ev.code in CTRL + ALT + SHIFT:
                     (mods.add if ev.value else mods.discard)(ev.code); continue
                 ctrl, alt, shift = bool(mods & set(CTRL)), bool(mods & set(ALT)), bool(mods & set(SHIFT))
@@ -1382,6 +1414,7 @@ def remote_state(local=True):
             "games": [{"id": c.name, "title": c.title} for c in GAMES_MOD.GAMES],
             "kbd": KBD["on"], "kbd_ok": KBD["ok"], "kbd_err": KBD["err"],
             "term": TERM["t"] is not None, "local": local, "mode": MODE["m"],
+            "dim": CARE["dim"], "night": CARE["night"],
             "page": PAGE_NAMES[ctl.page], "held": ctl.held, "spike": ctl.spike, "left": left, "len": ctl.page_len, "button": bool(ctl.button),
             "sw_run": ctl.sw_run, "sw_ms": ctl.sw_ms(), "n": LIVE["n"],
             "pages": [{"id": PAGE_NAMES[p], "title": PAGE_TITLES[PAGE_NAMES[p]], "ready": p == P_SW or ctl.ready(p),
@@ -1422,6 +1455,7 @@ def remote_server():
 
         def do_POST(self):
             u = urlparse(self.path); q = parse_qs(u.query, keep_blank_values=True)
+            TOUCH["t"] = ms()
             c = u.path.strip("/")
             if c == "cmd" and q.get("c"):
                 c = q["c"][0]
@@ -1524,6 +1558,24 @@ def main():
         else: ctl.sw_start = ms(); ctl.sw_run = True
 
     sleep_ms = int(float(CFG["screen"]["sleep_minutes"] or 0) * 60000)
+    care = CFG["care"]
+    full = max(0, min(255, int(CFG["screen"]["contrast"])))
+    dim_ms = int(float(care["dim_minutes"] or 0) * 60000)
+    dim_level = max(0, min(255, int(care["dim_contrast"] or 10)))
+    night_kind = care["night"].strip().lower()           # dim / off / no
+    shift_on = care.getboolean("pixel_shift"); shift_ms = max(1, float(care["shift_minutes"] or 3)) * 60000
+    SHIFTS = [(0, 0), (1, 0), (1, 1), (0, 1)]
+
+    def hm(v):
+        try: h, m = v.strip().split(":"); return int(h) * 60 + int(m)
+        except ValueError: return None
+    n_start, n_end = hm(care["night_start"]), hm(care["night_end"])
+
+    def is_night():
+        if night_kind not in ("dim", "off") or n_start is None or n_end is None or not clock_ok(): return False
+        lt = time.localtime(); now_m = lt.tm_hour * 60 + lt.tm_min
+        return (n_start <= now_m < n_end) if n_start < n_end else (now_m >= n_start or now_m < n_end)
+    touch_seen = 0
     was_down = swallow = False; down_at = tap_at = 0
     last_frame = last_sec = 0; wake_at = ms(); asleep = False; last_unread = 0; off_by_hand = False
     spike_b = float(CFG["network"]["spike_kb"] or 0) * 1024; spike_last = spike_quiet = 0
@@ -1567,10 +1619,25 @@ def main():
         if any(EV[k] for k in ("next", "prev", "hold", "sw", "swreset")) or EV["goto"] is not None:
             wake_at = t
             if asleep: power(True); asleep = False; off_by_hand = False; last_frame = 0
-        if sleep_ms and not asleep and t - wake_at > sleep_ms:
+        if TOUCH["t"] != touch_seen:                  # something pressed on the remote or the keyboard
+            touch_seen = TOUCH["t"]; wake_at = max(wake_at, touch_seen)
+            if asleep and not off_by_hand: power(True); asleep = False; last_frame = 0
+        idle = t - wake_at
+        night = is_night(); CARE["night"] = night
+        nap = (sleep_ms and idle > sleep_ms) or (night and night_kind == "off" and idle > 60000)
+        if nap and not asleep:
             power(False); asleep = True
-        if sleep_ms and asleep and not off_by_hand and t - wake_at < sleep_ms:
-            power(True); asleep = False
+        if not nap and asleep and not off_by_hand:
+            power(True); asleep = False; last_frame = 0
+        # ---- looking after the screen: dim when idle or at night, and move the picture now and then
+        busy = MODE["m"] is not None or GAME["r"] is not None or TERM["t"] is not None
+        dim = not busy and ((dim_ms and idle > dim_ms) or (night and night_kind == "dim"))
+        CARE["dim"] = bool(dim)
+        if scr:
+            try:
+                scr.set_level(dim_level if dim else full)
+                scr.shift = SHIFTS[int(time.time() * 1000 // shift_ms) % 4] if shift_on and not busy else (0, 0)
+            except OSError: pass
         # ---- booting, ready, shutting down: the system's own log on the screen
         mode = None
         if sysst.stopping:
