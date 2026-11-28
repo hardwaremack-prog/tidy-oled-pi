@@ -16,6 +16,8 @@ class Keys:
     def __init__(self):
         self.held = set(); self.q = []; self.lock = threading.Lock()
         self.abs = None; self.rel = [0.0, 0.0]; self.clicks = []     # the mouse
+        self.btn = 0; self.path = []                                  # held mouse button (1 left, 2 right) and where it went
+        self.typed = []                                               # letters, for games that use them (Doodle, Chess...)
 
     def down(self, a):
         if a not in ACTIONS: return
@@ -34,9 +36,25 @@ class Keys:
     def clear(self):
         with self.lock:
             self.held.clear(); self.q.clear(); self.abs = None; self.rel = [0.0, 0.0]; self.clicks = []
+            self.btn = 0; self.path = []; self.typed = []
 
-    def point(self, x, y):                            # the mouse over the remote's mirror (screen pixels)
-        with self.lock: self.abs = (max(0.0, min(127.0, x)), max(0.0, min(63.0, y)))
+    def point(self, x, y, btn=None):                  # the mouse over the remote's mirror (screen pixels)
+        with self.lock:
+            self.abs = (max(0.0, min(127.0, x)), max(0.0, min(63.0, y)))
+            if btn is not None: self.btn = btn
+            self.path.append(self.abs + (self.btn,)); self.path = self.path[-200:]
+
+    def button(self, btn):                            # the Pi's mouse: a button held (1 / 2) or let go (0)
+        with self.lock: self.btn = btn
+
+    def char(self, ch):
+        with self.lock:
+            self.typed.append(ch); self.typed = self.typed[-40:]
+
+    def take_chars(self):
+        with self.lock:
+            t, self.typed = self.typed, []
+            return t
 
     def nudge(self, dx, dy):                          # the Pi's mouse (how far it moved)
         with self.lock: self.rel[0] += dx; self.rel[1] += dy
@@ -48,8 +66,8 @@ class Keys:
 
     def take_mouse(self):
         with self.lock:
-            m = {"abs": self.abs, "rel": tuple(self.rel), "clicks": self.clicks}
-            self.abs = None; self.rel = [0.0, 0.0]; self.clicks = []
+            m = {"abs": self.abs, "rel": tuple(self.rel), "clicks": self.clicks, "btn": self.btn, "path": self.path}
+            self.abs = None; self.rel = [0.0, 0.0]; self.clicks = []; self.path = []
             return m
 
     def take(self):
@@ -58,26 +76,7 @@ class Keys:
             return p, set(self.held)
 
 
-class Repeat:
-    """Held left / right / down: one move at once, then repeats after a short wait (like a real keyboard)."""
-    def __init__(self, first=0.17, every=0.05):
-        self.first, self.every, self.t = first, every, {}
-
-    def fire(self, a, held, presses, dt):
-        if a in presses:
-            self.t[a] = -self.first; return 1
-        if a not in held:
-            self.t.pop(a, None); return 0
-        self.t[a] = self.t.get(a, -self.first) + dt
-        n = 0
-        while self.t[a] >= self.every:
-            self.t[a] -= self.every; n += 1
-        return n
-
-
-def hud(g, left, right):                              # the yellow strip: score on the left, best on the right
-    g.set_font("f6x10"); g.text(0, 62, left)
-    g.text(128 - g.width(right), 62, right)
+from gamekit import Repeat, hud                       # noqa: E402  (shared with games2.py)
 
 
 # ====================================================================== Snake
@@ -490,16 +489,22 @@ class Runner:
     def start(self, name):
         cls = BY_NAME.get(name)
         if not cls: self.state = "menu"; return
-        self.sel = GAMES.index(cls); self.game = cls(); self.state = "play"; self.keys.clear()
+        self.sel = GAMES.index(cls); self.state = "play"; self.keys.clear()
+        if cls.name == "doodle":                       # Doodle keeps the drawing while the games stay open
+            self.doodle = getattr(self, "doodle", None) or cls(); self.game = self.doodle
+        else:
+            self.game = cls()
 
     def update(self, dt):
         """Returns "exit" when the player leaves the games."""
         self.t += dt
         presses, held = self.keys.take()
         m = self.keys.take_mouse()
+        typed = self.keys.take_chars()
         if self.state == "menu":
-            if m["abs"] and 12 <= m["abs"][1] < 12 + 9 * len(GAMES):     # point at a game; click plays it
-                self.sel = int((m["abs"][1] - 12) // 9)
+            top = self.menu_top()
+            if m["abs"] and 12 <= m["abs"][1] < 12 + 9 * 4:               # point at a game; click plays it
+                self.sel = min(len(GAMES) - 1, top + int((m["abs"][1] - 12) // 9))
             if m["rel"][1]:
                 self.mwheel = getattr(self, "mwheel", 0.0) + m["rel"][1]
                 while abs(self.mwheel) >= 20:
@@ -512,14 +517,19 @@ class Runner:
                 elif a in ("quit", "left"): return "exit"
         elif self.state == "play":
             if hasattr(self.game, "mouse"): presses = presses + self.game.mouse(m)
+            if typed and hasattr(self.game, "chars"): self.game.chars(typed)
             if "quit" in presses: self.state = "menu"; return None
             if "pause" in presses: self.state = "paused"; return None
             self.game.update(min(dt, 0.1), presses, held)
             if self.game.over:
                 self.state = "over"; self.t = 0.0
                 b = self.best.get(self.game.name, 0)
-                self.new_best = self.game.score > b
-                if self.new_best: self.best[self.game.name] = self.game.score; self.save_best()
+                if getattr(self.game, "result", None) is not None:    # board games: count the wins
+                    self.new_best = self.game.score > 0
+                    if self.new_best: self.best[self.game.name] = b + 1; self.save_best()
+                else:
+                    self.new_best = self.game.score > b
+                    if self.new_best: self.best[self.game.name] = self.game.score; self.save_best()
         elif self.state == "paused":
             if m["clicks"]: presses = presses + ["pause"]
             if "quit" in presses: self.state = "menu"
@@ -531,13 +541,19 @@ class Runner:
                 elif "quit" in presses: self.state = "menu"
         return None
 
+    def menu_top(self):                               # the menu shows 4 at a time and scrolls
+        return max(0, min(len(GAMES) - 4, self.sel - 1))
+
     def draw(self, g):
         g.clear(); g.color = 1
         if self.state == "menu":
-            g.set_font("f5x7"); g.centre(7, "GAMES"); g.hline(0, 10, 128)
+            g.set_font("f5x7"); g.centre(7, "GAMES %d/%d" % (self.sel + 1, len(GAMES))); g.hline(0, 10, 128)
             g.set_font("f6x10")
-            for i, cls in enumerate(GAMES):
-                y = 21 + i * 9
+            top = self.menu_top()
+            if top > 0: g.triangle(122, 7, 126, 7, 124, 4)
+            if top + 4 < len(GAMES): g.triangle(122, 4, 126, 4, 124, 7)
+            for i, cls in enumerate(GAMES[top:top + 4], start=top):
+                y = 21 + (i - top) * 9
                 b = str(self.best.get(cls.name, "")) if self.best.get(cls.name) else ""
                 if i == self.sel:
                     g.box(0, y - 8, 128, 9); g.color = 0
@@ -551,13 +567,24 @@ class Runner:
             g.set_font("helvB10"); g.centre(34, "PAUSED")
         elif self.state == "over":
             g.color = 0; g.box(14, 10, 100, 44); g.color = 1; g.frame(14, 10, 100, 44)
-            g.set_font("helvB10"); g.centre(25, "GAME OVER")
-            g.set_font("f6x10"); g.centre(38, "SCORE %d" % self.game.score)
+            res = getattr(self.game, "result", None)
+            g.set_font("helvB10"); g.centre(25, res or "GAME OVER")
+            g.set_font("f6x10")
+            if res: g.centre(38, "WINS %d" % self.best.get(self.game.name, 0))
+            elif getattr(self.game, "why", ""): g.set_font("f4x6"); g.centre(34, self.game.why); g.set_font("f6x10"); g.centre(44, "SCORE %d" % self.game.score)
+            else: g.centre(38, "SCORE %d" % self.game.score)
             g.set_font("f5x7")
-            if self.new_best:
-                if int(self.t * 3) % 2: g.centre(49, "NEW BEST!")
-            else:
+            if res: pass
+            elif self.new_best:
+                if int(self.t * 3) % 2: g.centre(52, "NEW BEST!")
+            elif not getattr(self.game, "why", ""):
                 g.centre(49, "BEST %d" % self.best.get(self.game.name, 0))
             if self.t > 0.8:
                 g.color = 0; g.box(0, 56, 128, 8); g.color = 1
                 g.set_font("f4x6"); g.centre(63, "SPACE AGAIN   ESC MENU")
+
+
+# the rest of the TidyOS Pro games, Chess and Doodle (games2.py)
+from games2 import NEW_GAMES                          # noqa: E402  (it uses Repeat and hud from here)
+GAMES.extend(NEW_GAMES)
+BY_NAME.update({c.name: c for c in NEW_GAMES})

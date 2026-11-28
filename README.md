@@ -89,7 +89,9 @@ A real bash shell on the little screen: 32 columns by 10 lines, with a blinking 
 
 ![The games](docs/games.png)
 
-**Snake**, **Blocks** (falling blocks), **Bricks** and **Missile Command**, played on the little screen. Each one keeps its best score.
+12 games, the same ones as TidyOS Pro plus Chess, and a drawing app: **Snake**, **Blocks** (falling blocks), **Bricks**, **Missile Command**, **Minesweeper**, **2048**, **Paradrop**, **Deep Drill**, **StuntCopter**, **Checkers**, **Chess** and **Doodle**. Each game keeps its best score, and Checkers and Chess count your wins.
+
+![More games](docs/games2.png)
 
 - **From the remote:** click a game. While that window is selected, play with **W A S D or the arrow keys**, **Space** (fire / drop / launch), **P** (pause) and **Esc** (back), or use the on-screen pad, which also works from a phone.
 - **With the Pi 400's own keyboard:** **Ctrl+Alt+G** opens the game menu on the screen, even with the remote closed. While the games are open, the keyboard is reserved for them, so W A S D doesn't type into other windows. Press **Esc** in the menu to give the keyboard back.
@@ -106,70 +108,11 @@ How to play:
 - **Blocks:** W or Up turns the piece, A and D move it, S drops it faster, and Space drops it all the way. Clear lines to level up.
 - **Bricks:** A and D move the paddle, and Space launches the ball. Where the ball hits the paddle sets its angle. Each new level has a new pattern.
 - **Missile Command:** move the crosshair with W A S D, and Space fires from the base. Explosions take out incoming missiles, and they chain. Some missiles split from wave 3 on. Save the cities.
-
-## Music while you play (MIDI)
-
-The remote has a **Music while you play** box. Drag MIDI files (`.mid`, `.midi`, `.kar`) from the file manager onto the remote window, or click the box to pick them. The first time you add songs they start playing right away. When a song ends the next one starts by itself, and after the last song it goes back to the first.
-
-- **Play / Pause, back, next, Stop, Shuffle** and **Volume** are in the box. Click a song in the list to play it, and **x** removes it.
-- It plays through the Pi's own sound with FluidSynth and a General MIDI sound font, so it keeps playing with the remote closed. Sound goes to the HDMI screen's speakers or to Bluetooth headphones paired with F4.
-- **In a game:** **F6** (Fn+6) play / pause, **F7** (Fn+7) next song. **Anywhere:** **Ctrl+Alt+M** play / pause, **Ctrl+Alt+N** next song.
-- The song name shows on the OLED's **Now playing** page.
-- The songs are kept in `~/Music/MIDI`, so you can copy files in there too. You can change the folder and sound font under `[midi]` in `/etc/tidy-oled.ini`.
-
-## Bluetooth on the screen (F4)
-
-Pair a Bluetooth mouse, keyboard, headphones or game controller with just the Pi 400's keyboard. No mouse is needed to click the desktop's Bluetooth icon.
-
-- **F4** opens it. Bluetooth turns on and starts scanning, and nearby devices appear, strongest first. **C** means connected and **P** means paired.
-- **Up/Down** (or W/S) picks a device, and **Enter** pairs, trusts and connects it in one go. On a paired device, Enter connects or disconnects it.
-- **Delete** forgets the device, **R** scans again, and **F4** or **Esc** closes it.
-- A Bluetooth keyboard that asks for a code shows it big on the screen; type it on the new keyboard, then Enter.
-- The remote's **Bluetooth** button shows the same list, with Pair / Connect / Disconnect / Forget buttons.
-
-## F8 and F9: buttons on the Pi 400's keyboard
-
-F8 and F9 work as the screen's buttons, whatever window you're in:
-
-| Key | Pages | Stopwatch page | Games |
-|---|---|---|---|
-| **F9** | next page | next page | back to the menu |
-| **Shift+F9** | previous page | previous page | |
-| **F8** | hold this page / let them turn | start / stop | pause / resume |
-| **Shift+F8** | | reset | |
-
-Either one also wakes or brightens the screen. They're left alone while the OLED terminal is open, so programs in it can use them.
-
-## The button (does what BOOT does on the boards)
-
-- **tap once**: hold this page (HOLD shows in the corner), tap again to let the pages turn
-- **tap twice**: next page
-- **stopwatch page**: hold 1 s to start or stop, hold 3 s to reset
-
-No button? `sudo systemctl kill -s USR1 tidy-oled` goes to the next page, and `-s USR2` holds or lets go.
-
-## Looking after the screen
-
-OLEDs wear where pixels stay lit, so Tidy OLED looks after its screen. Everything here can be changed in the remote under **Screen settings** (brightness and dim sliders, dim after, turn off after, night mode and hours, pixel shift). Changes work straight away and are kept. They can also be set under `[care]` in the settings file:
-
-- **Pixel shift:** every 3 minutes the whole picture moves by 1 pixel, cycling through 4 positions, so the lines that never move don't always wear the same pixels. It's off during games, the terminal and the boot screens.
-- **Auto-dim:** after 5 minutes with nothing happening, the screen drops to low brightness. Any typing or mouse movement on the Pi, a button press, the remote, a new message, music playing or a network burst keeps it bright or brings full brightness straight back.
-- **Night mode:** dim from 11pm to 7am (any press brings it back to full brightness for a minute). Set `night = off` to turn the screen off at night instead (any press lights it for a minute), or `night = no` to leave it alone.
-- Lowering the everyday brightness (`contrast` under `[screen]`, for example 120 instead of 207) makes it last noticeably longer, and `sleep_minutes` turns it off completely after a while.
-
-## Settings: `/etc/tidy-oled.ini`
-
-Screen address (0x3C / 0x3D), pages to leave out (`skip = news, world_time`), how busy the network must be to jump to its page, `driver = sh1106` for the 1.3" screens, `flip = yes` if it's upside down, brightness, sleep after X minutes, the button's pin, your own latitude/longitude for weather, and The Shelf's address. After a change, run `sudo systemctl restart tidy-oled`.
-
-## Where things come from
-
-Weather and the 4-day graph come from Open-Meteo, and your place is found from your internet address (ipwho.is, then ipapi.co, then ip-api.com) unless you set it. The news comes from NPR, then BBC. The song playing comes from any player `playerctl` can see (VLC, browsers, Spotify). Messages come from The Shelf's `/api/messaging/conversations`. None of these need keys.
-
-## Check the pages without a screen
-
-```
-python3 tidy_oled.py --preview pictures
-```
-This saves a picture of every page into `pictures/` (it needs Pillow), using made-up numbers.
-
-Remove: `sudo ./uninstall.sh`
+- **Minesweeper:** Space or a click opens a square; F or a right-click plants a flag. Your first click is always safe, and opening a number whose flags are all placed opens the squares around it.
+- **2048:** slide with W A S D or the arrows, or click towards a side of the board.
+- **Paradrop:** A/D (or the mouse) turns the gun, and Space fires (hold it for rapid fire). Shoot the helicopters and paratroopers; four landed on one side and they storm the gun. From level 2, jets drop bombs you can shoot down.
+- **Deep Drill:** W A S D digs and flies. Dig down for ore (C, I, S, G, R, E, D, M are worth more the deeper they are), mind the lava, and fly back up: at the surface your ore sells and the pod refuels and repairs. Space at the surface opens the upgrade shop.
+- **StuntCopter:** fly with W A S D (or the mouse) and drop the stuntman with Space into the moving hay wagon. Landing near the middle scores more; birds join from level 2.
+- **Checkers:** you're white. Pick a piece (Space or a click), then where it goes; the dots show where it can go. Jumps are a must, and kings go both ways.
+- **Chess:** you're white. Pick a piece, then a square with a dot. It handles castling, en passant and promotion to a queen. **L** changes the Pi's level (1 to 3).
+- **Doodle:** draw on the screen. Drag with the left mouse button to draw and the right button to rub out, or use the arrows with **Space** for the pen. **E** eraser, **B** brush size, **F** fill, **U** undo, **I** invert, **C C** clear, and **Enter saves a PNG to your Pictures folder**. The remote has buttons for all of these. Your drawing stays while the games are open.

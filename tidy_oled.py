@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.1.4"
+VERSION = "2.2"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1446,6 +1446,7 @@ def kbd_loop():
                         TOUCH["t"] = ms(); continue
                     if ev.type == E.EV_KEY and ev.code in (E.BTN_LEFT, E.BTN_RIGHT, E.BTN_MIDDLE):
                         if ev.value == 1: KEYS.click("R" if ev.code == E.BTN_RIGHT else "L"); TOUCH["t"] = ms()
+                        if ev.value in (0, 1): KEYS.button((2 if ev.code == E.BTN_RIGHT else 1) if ev.value else 0)
                         continue
                 if ev.type != E.EV_KEY: continue
                 if GAME["r"] is not None or TERM["t"] is not None: TOUCH["t"] = ms()
@@ -1501,6 +1502,9 @@ def kbd_loop():
                             t.write(SV.chord(ch, ctrl, alt))
                     continue
                 if GAME["r"] is None: continue
+                if ev.value == 1:                          # letters for the games that use them (Doodle, Chess...)
+                    if ev.code in (E.KEY_ENTER, E.KEY_KPENTER): KEYS.char("\r")
+                    elif ev.code in table: KEYS.char(table[ev.code][0])
                 a = KEYMAP.get(ev.code)
                 if a:
                     if ev.value == 1: KEYS.down(a)
@@ -1521,6 +1525,7 @@ def remote_state(local=True):
     return {"version": VERSION, "host": S.host, "model": S.model, "screen": LIVE["screen"], "asleep": LIVE["asleep"],
             "game": (gr.state if gr.state == "menu" else gr.game.name) if gr else None,
             "game_state": gr.state if gr else None,
+            "game_extra": gr.game.state() if gr and gr.game and gr.state != "menu" and hasattr(gr.game, "state") else None,
             "games": [{"id": c.name, "title": c.title} for c in GAMES_MOD.GAMES],
             "kbd": KBD["on"], "kbd_ok": KBD["ok"], "kbd_err": KBD["err"],
             "term": TERM["t"] is not None, "local": local, "mode": MODE["m"],
@@ -1678,8 +1683,13 @@ def remote_server():
                 except ValueError:
                     x = y = -1
                 at = (x, y) if x >= 0 and y >= 0 else (None, None)
-                if c == "mouse" and at[0] is not None: KEYS.point(*at)
+                if c == "mouse" and at[0] is not None:
+                    d = (q.get("d") or [""])[0]
+                    KEYS.point(at[0], at[1], int(d) if d in ("0", "1", "2") else None)
                 elif c == "click": KEYS.click("R" if (q.get("b") or ["L"])[0] == "R" else "L", *at)
+            elif c == "char" and q.get("k"):            # a letter for the games that use them
+                k = q["k"][0]
+                if len(k) == 1: KEYS.char("\r" if k == "\r" else k.lower())
             elif c == "set":
                 if not change_setting((q.get("k") or [""])[0], (q.get("v") or [""])[0]):
                     return self.send(400, '{"error":"that setting or value is not allowed"}')

@@ -30,7 +30,7 @@ systemctl --global disable fluidsynth.service >/dev/null 2>&1 || true
 
 echo "== Copying to /opt/tidy-oled"
 mkdir -p /opt/tidy-oled
-cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/sysview.py" "$SRC/btview.py" "$SRC/midi.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" /opt/tidy-oled/
+cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/games2.py" "$SRC/gamekit.py" "$SRC/sysview.py" "$SRC/btview.py" "$SRC/midi.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" /opt/tidy-oled/
 chmod +x /opt/tidy-oled/tidy-oled-remote.sh
 [ -f /etc/tidy-oled.ini ] || cp "$SRC/tidy-oled.ini" /etc/tidy-oled.ini
 usermod -aG i2c,gpio,video,input,systemd-journal,bluetooth "$RUN_USER" || true
