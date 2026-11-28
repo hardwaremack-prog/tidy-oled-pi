@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.1.3"
+VERSION = "2.1.4"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -574,7 +574,7 @@ def geo():
 def weather():
     gp = geo()
     if not gp:
-        return
+        raise RuntimeError("can't find where this Pi is (no internet yet?)")
     lat, lon, city = gp
     w = fetch_json("https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s&current=temperature_2m,weather_code"
                    "&daily=temperature_2m_max,temperature_2m_min&hourly=temperature_2m&past_days=4"
@@ -602,24 +602,36 @@ def city_temps():
     S.city_t = [round(c["current"]["temperature_2m"]) for c in a][:3]
 
 
+NEWS_FEEDS = ("https://feeds.npr.org/1001/rss.xml", "https://feeds.bbci.co.uk/news/rss.xml",
+              "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml")
+UA = "Mozilla/5.0 (X11; Linux aarch64) tidy-oled/" + VERSION
+
+
 def news():
-    for f in ("https://feeds.npr.org/1001/rss.xml", "https://feeds.bbci.co.uk/news/rss.xml"):
+    why = []
+    for f in NEWS_FEEDS:
         try:
-            req = urllib.request.Request(f, headers={"User-Agent": "tidy-oled/" + VERSION})
+            req = urllib.request.Request(f, headers={"User-Agent": UA, "Accept": "application/rss+xml, application/xml, text/xml"})
             with urllib.request.urlopen(req, timeout=12) as r:
                 root = ET.fromstring(r.read())
             t = [plain(i.findtext("title") or "")[:120] for i in root.iter("item")]
             t = [x for x in t if x][:6]
             if t:
                 S.news = t; return
-        except Exception:
-            pass
+            why.append("%s: no headlines" % f.split("/")[2])
+        except Exception as e:
+            why.append("%s: %s" % (f.split("/")[2], e.__class__.__name__))
+    raise RuntimeError("no news (" + "; ".join(why) + ")")      # (so it tries again soon)
 
 
 def net_loop():                                       # weather every 25 min, world temps and news every 30
     due = {weather: 0, city_temps: 0, news: 0}
     every = {weather: 25 * 60, city_temps: 30 * 60, news: 30 * 60}
+    last_ip = None
     while True:
+        if S.ip != last_ip:                           # just got online (or a new network): fetch everything now
+            if S.ip: due = {fn: 0 for fn in due}
+            last_ip = S.ip
         for fn in due:
             if time.time() >= due[fn]:
                 try:
