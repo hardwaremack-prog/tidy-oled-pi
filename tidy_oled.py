@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "1.9"
+VERSION = "2.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -38,6 +38,7 @@ COLOR_NAMES, COLOR_MEANINGS, AFFIRM = DATA["colors"], DATA["meanings"], DATA["af
 sys.path.insert(0, HERE)
 import games as GAMES_MOD                             # Snake, Blocks, Bricks, Missile Command
 import sysview as SV                                  # the boot / shutdown screens and the terminal
+import btview as BTV                                  # Bluetooth on the screen (F4)
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".config", "tidy-oled", "state.json")
 
 WDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -1283,8 +1284,9 @@ def splash(scr, msg):
 # ====================================================================== the screen remote (a little web page, opened by the desktop icon)
 LIVE = {"frame": bytes(1024), "n": 0, "ctl": None, "asleep": False, "screen": False}
 EV = {"next": False, "prev": False, "hold": False, "goto": None, "sw": False, "swreset": False, "sleep": False, "wake": False,
-      "game": None, "gamequit": False, "term": None}
+      "game": None, "gamequit": False, "term": None, "bt": None}
 TERM = {"t": None}                                    # the terminal on the screen, while it's open
+BT = {"b": None}                                      # the Bluetooth screen, while it's open
 TOUCH = {"t": 0}                                      # the last time someone pressed something (remote or keyboard)
 CARE = {"dim": False, "night": False}                 # for the remote
 SET = {}                                              # the screen settings (settings file, then changes made in the remote)
@@ -1398,7 +1400,7 @@ def kbd_loop():
             except OSError as e:
                 KBD["err"] = str(e)
         game_on = GAME["r"] is not None
-        want_k = game_on or TERM["t"] is not None       # the keyboard: games and the terminal
+        want_k = game_on or TERM["t"] is not None or BT["b"] is not None   # the keyboard: games, terminal, Bluetooth
         for path, d in devs.items():                     # the mouse: only while the games are open
             i = info[path]
             want = (i["kbd"] and want_k) or (i["mouse"] and game_on)
@@ -1438,6 +1440,20 @@ def kbd_loop():
                     EV["term"] = "toggle"; continue
                 if ev.value == 1 and ev.code == E.KEY_CAPSLOCK:
                     caps = not caps; continue
+                if ev.code == E.KEY_F4 and TERM["t"] is None:                  # F4: Bluetooth on the screen
+                    if ev.value == 1: EV["bt"] = "toggle"; TOUCH["t"] = ms()
+                    continue
+                b = BT["b"]
+                if b is not None and TERM["t"] is None:                       # keys on the Bluetooth screen
+                    if ev.value in (1, 2):
+                        TOUCH["t"] = ms()
+                        if ev.code in (E.KEY_UP, E.KEY_W): b.move(-1)
+                        elif ev.code in (E.KEY_DOWN, E.KEY_S): b.move(1)
+                        elif ev.value == 1 and ev.code in (E.KEY_ENTER, E.KEY_KPENTER, E.KEY_SPACE): b.act()
+                        elif ev.value == 1 and ev.code in (E.KEY_DELETE, E.KEY_BACKSPACE): b.remove()
+                        elif ev.value == 1 and ev.code == E.KEY_R: b.rescan()
+                        elif ev.value == 1 and ev.code in (E.KEY_ESC, E.KEY_Q): EV["bt"] = "0"
+                    continue
                 if ev.code in (E.KEY_F8, E.KEY_F9) and TERM["t"] is None:     # F8 / F9: the screen's buttons
                     if ev.value == 1:
                         TOUCH["t"] = ms()
@@ -1486,6 +1502,7 @@ def remote_state(local=True):
             "kbd": KBD["on"], "kbd_ok": KBD["ok"], "kbd_err": KBD["err"],
             "term": TERM["t"] is not None, "local": local, "mode": MODE["m"],
             "dim": CARE["dim"], "night": CARE["night"], "settings": SET,
+            "bt": BT["b"].state() if BT["b"] else None,
             "page": PAGE_NAMES[ctl.page], "held": ctl.held, "spike": ctl.spike, "left": left, "len": ctl.page_len, "button": bool(ctl.button),
             "sw_run": ctl.sw_run, "sw_ms": ctl.sw_ms(), "n": LIVE["n"],
             "pages": [{"id": PAGE_NAMES[p], "title": PAGE_TITLES[PAGE_NAMES[p]], "ready": p == P_SW or ctl.ready(p),
@@ -1608,6 +1625,19 @@ def remote_server():
                 else: KEYS.up(k)
             elif c == "keysclear":
                 KEYS.clear()
+            elif c == "bt":                             # Bluetooth
+                do = (q.get("do") or [""])[0]; mac = (q.get("mac") or [""])[0].upper()
+                if do in ("open", "close", "toggle"):
+                    EV["bt"] = {"open": "1", "close": "0"}.get(do, "toggle")
+                else:
+                    b = BT["b"]
+                    if b is None: return self.send(409, '{"error":"Bluetooth screen is not open"}')
+                    if do == "scan": b.rescan()
+                    elif re.fullmatch(r"[0-9A-F]{2}(:[0-9A-F]{2}){5}", mac) and do in ("pair", "connect", "disconnect", "remove", "select"):
+                        if do == "select": b.sel = mac; b.dirty = True
+                        else: getattr(b, do)(mac)
+                    else:
+                        return self.send(400, '{"error":"bad Bluetooth command"}')
             elif c in ("mouse", "click"):              # the mouse over the remote's screen mirror
                 try:
                     x = float((q.get("x") or ["-1"])[0]); y = float((q.get("y") or ["-1"])[0])
@@ -1664,7 +1694,7 @@ def main():
     threading.Thread(target=sys_loop, daemon=True).start()
     threading.Thread(target=net_loop, daemon=True).start()
     ctl = Carousel(); LIVE["ctl"] = ctl
-    KBD["on"] = bool(load_state().get("kbd"))
+    KBD["on"] = bool(load_state().get("kbd", True))   # on unless it was switched off in the remote
     threading.Thread(target=kbd_loop, daemon=True).start()
     game_frame = 0
 
@@ -1773,7 +1803,7 @@ def main():
         if not nap and asleep and not off_by_hand:
             power(True); asleep = False; last_frame = 0
         # ---- looking after the screen: dim when idle or at night, and move the picture now and then
-        busy = MODE["m"] is not None or GAME["r"] is not None or TERM["t"] is not None
+        busy = MODE["m"] is not None or GAME["r"] is not None or TERM["t"] is not None or BT["b"] is not None
         dim = not busy and ((dim_ms and idle > dim_ms) or (night and night_kind == "dim" and idle > 60000))
         CARE["dim"] = bool(dim)
         if scr:
@@ -1790,6 +1820,7 @@ def main():
                 shut = True
                 while len(journal.q) > 6: journal.q.popleft()   # (the lines just before shutdown began)
                 if TERM["t"]: TERM["t"].close(); TERM["t"] = None
+                if BT["b"]: BT["b"].close(); BT["b"] = None
                 GAME["r"] = None
             mode = "shutdown"
         elif booting:
@@ -1839,12 +1870,36 @@ def main():
             time.sleep(0.01)
             continue
 
+        # ---- Bluetooth: F4 (Pi keyboard) or the remote's Bluetooth button
+        if EV["bt"]:
+            want = EV["bt"]; EV["bt"] = None
+            if BT["b"] and want in ("toggle", "0"):
+                BT["b"].close(); BT["b"] = None; ctl.page_at = t; last_frame = 0
+            elif not BT["b"] and want in ("toggle", "1"):
+                if TERM["t"]: TERM["t"].close(); TERM["t"] = None
+                GAME["r"] = None; KEYS.clear()
+                BT["b"] = BTV.Bt()
+            if asleep: power(True); asleep = False; off_by_hand = False
+        if BT["b"]:
+            bb = BT["b"]; wake_at = t
+            blink = (t // 400) % 2 == 0
+            if bb.dirty or blink != getattr(bb, "_blink", None) or t - last_frame > 1000:
+                bb._blink = blink; last_frame = t
+                g.clear(); g.color = 1; bb.draw(g, blink)
+                fb = bytes(g.to_ssd1306()); LIVE["frame"] = fb; LIVE["n"] += 1; LIVE["asleep"] = False
+                if scr:
+                    try: scr.show(fb)
+                    except OSError: scr = None; scr_try = t
+            time.sleep(0.02)
+            continue
+
         # ---- the terminal: Ctrl+Alt+O (Pi keyboard) or the remote's Terminal button
         if EV["term"]:
             want = EV["term"]; EV["term"] = None
             if TERM["t"] and want in ("toggle", "0"):
                 TERM["t"].close(); TERM["t"] = None; ctl.page_at = t; last_frame = 0
             elif not TERM["t"] and want in ("toggle", "1"):
+                if BT["b"]: BT["b"].close(); BT["b"] = None
                 try:
                     TERM["t"] = SV.OledTerm(HERE); GAME["r"] = None; KEYS.clear()
                 except Exception as e:
@@ -1871,6 +1926,7 @@ def main():
         if EV["game"]:
             name = EV["game"]; EV["game"] = None
             if TERM["t"]: TERM["t"].close(); TERM["t"] = None
+            if BT["b"]: BT["b"].close(); BT["b"] = None
             if GAME["r"] is None: GAME["r"] = GAMES_MOD.Runner(KEYS, STATE_PATH)
             if name == "menu": GAME["r"].state = "menu"
             else: GAME["r"].start(name)

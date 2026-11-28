@@ -42,6 +42,12 @@
   .down .msg { display:block; } .down .live { display:none; }
   footer { font-size:12px; color:var(--mute); text-align:center; }
   .hide { display:none !important; }
+  .bt { margin-top:8px; display:flex; flex-direction:column; gap:6px; }
+  .bt .dev { display:flex; align-items:center; gap:8px; padding:6px 8px; border:1px solid var(--line); border-radius:10px; }
+  .bt .dev.sel { border-color:var(--acc); }
+  .bt .dev span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .bt .dev small { color:var(--mute); }
+  .bt .dev button { flex:none; padding:5px 10px; font-size:13px; }
   .link { flex:none; background:none; border:none; padding:2px 4px; font-size:12px; color:var(--acc); text-decoration:underline; cursor:pointer; }
   #upd { font-size:13px; text-align:center; margin:6px 0 4px; }
   #upd button { flex:none; margin-top:6px; padding:8px 16px; background:var(--accbg); border-color:var(--acc); color:var(--acc); font-weight:600; }
@@ -130,11 +136,23 @@
       <div class="hint">Ctrl+V pastes &middot; Ctrl+Alt+O on the Pi keyboard opens / closes it too &middot; type <code>exit</code> to leave</div>
     </div>
 
+    <div class="card hide" id="c-bt">
+      <div class="row" style="align-items:center">
+        <span style="flex:2"><b>Bluetooth</b> <small id="btscan" style="color:var(--mute)"></small></span>
+        <button id="b-btscan" style="flex:1">Scan again</button>
+        <button id="b-btclose" style="flex:1">Close</button>
+      </div>
+      <div class="hint" id="btmsg"></div>
+      <div class="bt" id="btlist"></div>
+      <div class="hint">On the Pi keyboard: F4 opens / closes &middot; Up/Down pick &middot; Enter pair / connect &middot; Del forget &middot; R scan</div>
+    </div>
+
     <div class="card" id="c-games">
       <div class="row" id="gamebtns"></div>
       <div class="row" style="margin-top:8px; align-items:center">
         <button id="b-term" style="flex:none" title="A real terminal on the little screen">Terminal</button>
-        <button id="b-kbd" style="flex:none" title="Use the Pi's own keyboard for the games and the terminal, even with this window closed">Pi keyboard: off</button>
+        <button id="b-bt" style="flex:none" title="Pair a Bluetooth mouse, keyboard or headphones (F4 on the Pi keyboard)">Bluetooth</button>
+        <button id="b-kbd" style="flex:none" title="The Pi keyboard shortcuts (F4, F8, F9, Ctrl+Alt+G, Ctrl+Alt+O) and playing with the Pi keyboard and mouse">Pi keyboard: off</button>
         <span class="hint" id="kbdhint" style="margin:0"></span>
       </div>
     </div>
@@ -238,9 +256,12 @@ async function pollState() {
     $('b-sw').textContent = st.sw_run ? 'Stop stopwatch' : (st.sw_ms ? 'Carry on' : 'Start stopwatch');
     buildPages(st.pages);
     fillSettings(st.settings);
-    const playing = !!st.game, term = !!st.term, sysmode = !!st.mode && !['ready', 'updated'].includes(st.mode);
+    const playing = !!st.game, term = !!st.term, bt = !!st.bt, sysmode = !!st.mode && !['ready', 'updated'].includes(st.mode);
     $('bezel').classList.toggle('gaming', playing);
-    $('c-pages').classList.toggle('hide', playing || term || sysmode);
+    $('c-pages').classList.toggle('hide', playing || term || bt || sysmode);
+    $('c-bt').classList.toggle('hide', !bt);
+    $('b-bt').classList.toggle('on', bt);
+    if (bt) drawBt(st.bt);
     $('c-term').classList.toggle('hide', !term);
     $('b-term').classList.toggle('on', term);
     $('b-term').disabled = !st.local;
@@ -250,6 +271,7 @@ async function pollState() {
       $('pname').textContent = { boot: 'the boot log', shutdown: 'the shutdown log', ready: 'Ready', update: 'the update', updated: 'Updated' }[st.mode] || st.mode;
       $('pnote').textContent = st.mode === 'ready' ? 'boot finished' : st.mode === 'updated' ? 'new version' : 'live';
       $('bar').style.width = '100%';
+    } else if (bt) { $('pname').textContent = 'Bluetooth'; $('pnote').textContent = st.bt.scanning ? 'scanning' : ''; $('bar').style.width = '100%';
     } else if (term) { $('pname').textContent = 'Terminal'; $('pnote').textContent = 'typing goes to the OLED'; $('bar').style.width = '100%'; }
     $('c-play').classList.toggle('hide', !playing);
     if (playing) {
@@ -266,7 +288,7 @@ async function pollState() {
     $('b-kbd').classList.toggle('on', st.kbd);
     $('b-kbd').disabled = st.kbd_ok === false;
     const kh = $('kbdhint');
-    kh.textContent = st.kbd_ok === false ? st.kbd_err : (st.kbd && st.kbd_err) ? st.kbd_err : st.kbd ? 'F9 next, F8 hold, Ctrl+Alt+G games, Ctrl+Alt+O terminal' : 'turn on for F8 / F9 and Ctrl+Alt+G / Ctrl+Alt+O';
+    kh.textContent = st.kbd_ok === false ? st.kbd_err : (st.kbd && st.kbd_err) ? st.kbd_err : st.kbd ? 'F4 Bluetooth, F8 hold, F9 next, Ctrl+Alt+G games, Ctrl+Alt+O terminal' : 'off: the Pi keyboard shortcuts do nothing';
     kh.classList.toggle('bad', st.kbd_ok === false || !!(st.kbd && st.kbd_err));
   } catch (e) {}
 }
@@ -328,6 +350,33 @@ addEventListener('paste', e => {
 document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => tkey(b.dataset.t, b.dataset.ctrl === '1', false));
 $('b-term').onclick = () => post('term', '&on=' + (st && st.term ? 0 : 1));
 $('b-tclose').onclick = () => post('term', '&on=0');
+// ---- Bluetooth
+function btdo(d, mac) { fetch('/cmd?c=bt&do=' + d + (mac ? '&mac=' + mac : ''), { method: 'POST' }).catch(() => {}).finally(() => setTimeout(pollState, 150)); }
+let btKey = '';
+function drawBt(b) {
+  $('btscan').textContent = b.scanning ? 'scanning...' : '';
+  $('btmsg').textContent = b.passkey ? 'Type ' + b.passkey + ' then Enter on the new keyboard' : b.msg;
+  const key = JSON.stringify([b.devices, b.sel, b.busy]);
+  if (key === btKey) return; btKey = key;
+  const L = $('btlist'); L.innerHTML = '';
+  if (!b.devices.length) { L.innerHTML = '<div class="hint">Looking for devices... put the mouse in pairing mode.</div>'; return; }
+  b.devices.forEach(d => {
+    const row = document.createElement('div'); row.className = 'dev' + (d.mac === b.sel ? ' sel' : '');
+    const nm = document.createElement('span'); nm.textContent = d.name;
+    const st_ = document.createElement('small');
+    st_.textContent = b.busy === d.mac ? 'working...' : d.connected ? 'connected' : d.paired ? 'paired' : (d.rssi > -999 ? d.rssi + ' dBm' : '');
+    row.append(nm, st_);
+    const btn = (label, act) => { const x = document.createElement('button'); x.textContent = label; x.onclick = e => { e.stopPropagation(); btdo(act, d.mac); }; row.appendChild(x); };
+    if (d.connected) btn('Disconnect', 'disconnect'); else if (d.paired) btn('Connect', 'connect'); else btn('Pair', 'pair');
+    if (d.paired) btn('Forget', 'remove');
+    row.onclick = () => btdo('select', d.mac);
+    L.appendChild(row);
+  });
+}
+$('b-bt').onclick = () => btdo(st && st.bt ? 'close' : 'open');
+$('b-btclose').onclick = () => btdo('close');
+$('b-btscan').onclick = () => btdo('scan');
+
 // ---- screen settings
 function setv(k, v) { fetch('/cmd?c=set&k=' + k + '&v=' + encodeURIComponent(v), { method: 'POST' }).catch(() => {}); }
 function fillSettings(S) {
@@ -437,7 +486,7 @@ $('b-kbd').onclick = () => post('kbd', '&on=' + (st && st.kbd ? 0 : 1));
 // opened big (a browser that ignored the size it was asked for)? shrink to fit the remote
 try { if (window.outerWidth > 760 || window.outerHeight > 920) window.resizeTo(500, 760); } catch (e) {}
 (function frameLoop() {                       // ~30 a second while a game is on, 10 otherwise
-  pollFrame().finally(() => setTimeout(frameLoop, st && (st.game || st.term || st.mode) ? 30 : 100));
+  pollFrame().finally(() => setTimeout(frameLoop, st && (st.game || st.term || st.mode || st.bt) ? 30 : 100));
 })();
 setInterval(pollState, 500);
 pollState();

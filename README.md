@@ -47,6 +47,10 @@ sudo reboot          # only the first time (it turns on I2C at 400 kHz)
 
 It starts by itself at every boot. To check that the screen is seen, run `i2cdetect -y 1`; it should show `3c`.
 
+## Pi keyboard shortcuts
+
+These work straight after installing, from any window: **F4** Bluetooth, **F8** hold / pause, **F9** next page, **Ctrl+Alt+G** games, **Ctrl+Alt+O** terminal. While nothing is open, Tidy OLED only watches for these keys and other typing goes through untouched. While a game, the terminal or Bluetooth is open, the keyboard goes to it until you close it. To turn all of them off, use the **Pi keyboard** switch in the remote.
+
 ## Tidy OLED Remote (the desktop icon)
 
 The installer puts a **Tidy OLED Remote** icon on the desktop and in the menu (Accessories / System Tools). Double-click it and a window opens that shows the screen **live, pixel for pixel** (like the screen on The Shelf's Home page), with:
@@ -75,7 +79,7 @@ When you shut down or restart, it shows **SHUTTING DOWN** or **RESTARTING** over
 
 A real bash shell on the little screen: 32 columns by 10 lines, with a blinking cursor and a short prompt so there's room to type. Full-screen programs like `htop`, `nano` and `less` work too.
 
-- **Pi keyboard:** with **Pi keyboard: on** in the remote, **Ctrl+Alt+O** opens it and closes it again. While it's open, your typing goes to the OLED shell only.
+- **Pi keyboard:** **Ctrl+Alt+O** opens it and closes it again. While it's open, your typing goes to the OLED shell only.
 - **Remote:** click **Terminal**, then just type in the remote window. Ctrl+V pastes, and there are buttons for Esc, Tab, Ctrl+C, Ctrl+D and the arrows.
 - Type `exit` to leave.
 - For safety, the terminal only works on the Pi itself. It's turned off for phones and other computers, even if you open the remote to your network.
@@ -87,8 +91,8 @@ A real bash shell on the little screen: 32 columns by 10 lines, with a blinking 
 **Snake**, **Blocks** (falling blocks), **Bricks** and **Missile Command**, played on the little screen. Each one keeps its best score.
 
 - **From the remote:** click a game. While that window is selected, play with **W A S D or the arrow keys**, **Space** (fire / drop / launch), **P** (pause) and **Esc** (back), or use the on-screen pad, which also works from a phone.
-- **With the Pi 400's own keyboard:** click **Pi keyboard: on** in the remote once (it stays on). From then on, **Ctrl+Alt+G** opens the game menu on the screen, even with the remote closed. While the games are open, the keyboard is reserved for them, so W A S D doesn't type into other windows. Press **Esc** in the menu to give the keyboard back.
-- **Mouse:** in the remote, use the mouse (or a finger on a phone) right on the screen picture. With **Pi keyboard** on, the Pi's own mouse plays too; the desktop pointer freezes while the games are open and comes back when you leave.
+- **With the Pi 400's own keyboard:** **Ctrl+Alt+G** opens the game menu on the screen, even with the remote closed. While the games are open, the keyboard is reserved for them, so W A S D doesn't type into other windows. Press **Esc** in the menu to give the keyboard back.
+- **Mouse:** in the remote, use the mouse (or a finger on a phone) right on the screen picture. The Pi's own mouse plays too; the desktop pointer freezes while the games are open and comes back when you leave.
   - Missile Command: aim and click to fire, like the arcade original.
   - Bricks: the paddle follows the mouse, and a click launches the ball.
   - Blocks: move the mouse to line the piece up; left-click turns it, right-click drops it.
@@ -102,9 +106,19 @@ How to play:
 - **Bricks:** A and D move the paddle, and Space launches the ball. Where the ball hits the paddle sets its angle. Each new level has a new pattern.
 - **Missile Command:** move the crosshair with W A S D, and Space fires from the base. Explosions take out incoming missiles, and they chain. Some missiles split from wave 3 on. Save the cities.
 
+## Bluetooth on the screen (F4)
+
+Pair a Bluetooth mouse, keyboard, headphones or game controller with just the Pi 400's keyboard. No mouse is needed to click the desktop's Bluetooth icon.
+
+- **F4** opens it. Bluetooth turns on and starts scanning, and nearby devices appear, strongest first. **C** means connected and **P** means paired.
+- **Up/Down** (or W/S) picks a device, and **Enter** pairs, trusts and connects it in one go. On a paired device, Enter connects or disconnects it.
+- **Delete** forgets the device, **R** scans again, and **F4** or **Esc** closes it.
+- A Bluetooth keyboard that asks for a code shows it big on the screen; type it on the new keyboard, then Enter.
+- The remote's **Bluetooth** button shows the same list, with Pair / Connect / Disconnect / Forget buttons.
+
 ## F8 and F9: buttons on the Pi 400's keyboard
 
-With **Pi keyboard** on in the remote, F8 and F9 work as the screen's buttons, whatever window you're in:
+F8 and F9 work as the screen's buttons, whatever window you're in:
 
 | Key | Pages | Stopwatch page | Games |
 |---|---|---|---|

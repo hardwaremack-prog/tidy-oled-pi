@@ -25,10 +25,10 @@ $APT install -y i2c-tools python3-smbus2 python3-gpiozero python3-evdev python3-
 
 echo "== Copying to /opt/tidy-oled"
 mkdir -p /opt/tidy-oled
-cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/sysview.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" /opt/tidy-oled/
+cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/sysview.py" "$SRC/btview.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" /opt/tidy-oled/
 chmod +x /opt/tidy-oled/tidy-oled-remote.sh
 [ -f /etc/tidy-oled.ini ] || cp "$SRC/tidy-oled.ini" /etc/tidy-oled.ini
-usermod -aG i2c,gpio,video,input,systemd-journal "$RUN_USER" || true
+usermod -aG i2c,gpio,video,input,systemd-journal,bluetooth "$RUN_USER" || true
 
 # the remote's Update button: Tidy OLED may run the updater (and only that) as root
 install -m 755 -o root -g root "$SRC/tidy-oled-update" /usr/local/sbin/tidy-oled-update
@@ -48,7 +48,7 @@ Before=basic.target
 
 [Service]
 User=$RUN_USER
-SupplementaryGroups=i2c gpio video input systemd-journal
+SupplementaryGroups=i2c gpio video input systemd-journal bluetooth
 Environment=XDG_RUNTIME_DIR=/run/user/$RUN_UID
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$RUN_UID/bus
 ExecStart=/usr/bin/python3 /opt/tidy-oled/tidy_oled.py
