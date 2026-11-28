@@ -16,9 +16,12 @@ if ! grep -q "^dtparam=i2c_arm_baudrate" "$CFGTXT"; then
 fi
 
 echo "== Installing what it needs"
-apt-get update -qq || true
-apt-get install -y i2c-tools python3-smbus2 python3-gpiozero playerctl || \
-  { apt-get install -y i2c-tools python3-pip python3-gpiozero playerctl; pip3 install --break-system-packages smbus2; }
+# another install or the automatic update check may be running: wait for it (up to 5 minutes) instead of giving up
+APT="apt-get -o DPkg::Lock::Timeout=300"
+if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; then echo "   (waiting for another install / update to finish...)"; fi
+$APT update -qq || true
+$APT install -y i2c-tools python3-smbus2 python3-gpiozero playerctl || \
+  { $APT install -y i2c-tools python3-pip python3-gpiozero playerctl; pip3 install --break-system-packages smbus2; }
 
 echo "== Copying to /opt/tidy-oled"
 mkdir -p /opt/tidy-oled
