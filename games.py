@@ -516,6 +516,7 @@ class Runner:
                 elif a in ("fire", "right"): self.start(GAMES[self.sel].name); return None
                 elif a in ("quit", "left"): return "exit"
         elif self.state == "play":
+            if getattr(self.game, "pointer", False): m = self.pointer(m)
             if hasattr(self.game, "mouse"): presses = presses + self.game.mouse(m)
             if typed and hasattr(self.game, "chars"): self.game.chars(typed)
             if "quit" in presses: self.state = "menu"; return None
@@ -535,11 +536,31 @@ class Runner:
             if "quit" in presses: self.state = "menu"
             elif "pause" in presses or "fire" in presses: self.state = "play"
         elif self.state == "over":
-            if m["clicks"]: presses = presses + ["fire"]
+            if m["clicks"] and self.t > 0.8: presses = presses + ["fire"]
             if self.t > 0.8:                           # (a moment, so a held fire key doesn't restart it)
                 if "fire" in presses: self.start(self.game.name)
                 elif "quit" in presses: self.state = "menu"
         return None
+
+    def pointer(self, m):
+        """The Pi's own mouse only says how far it moved: keep an arrow on the screen and click where it points."""
+        if not hasattr(self, "vp"): self.vp = [64.0, 32.0]; self.vp_t = 0.0
+        if m["abs"]:                                   # the remote's mouse knows where it is
+            self.vp = list(m["abs"])
+        elif m["rel"][0] or m["rel"][1]:
+            self.vp[0] = max(0.0, min(127.0, self.vp[0] + m["rel"][0] * 0.25))
+            self.vp[1] = max(0.0, min(63.0, self.vp[1] + m["rel"][1] * 0.25))
+            self.vp_t = self.t; m = dict(m, abs=tuple(self.vp))
+        if any(at is None for b, at in m["clicks"]):
+            m = dict(m, clicks=[(b, at if at is not None else tuple(self.vp)) for b, at in m["clicks"]])
+        return dict(m, rel=(0.0, 0.0))
+
+    def draw_pointer(self, g):                         # a small arrow, drawn so it shows on light and dark
+        if not getattr(self.game, "pointer", False) or self.t - getattr(self, "vp_t", -99) > 4: return
+        x0, y0 = int(self.vp[0]), int(self.vp[1])
+        for y, row in enumerate(("X....", "XX...", "XXX..", "XXXX.", "XX...", "X.X..")):
+            for x, ch in enumerate(row):
+                if ch == "X" and 0 <= x0 + x < 128 and 0 <= y0 + y < 64: g.buf[(y0 + y) * 128 + x0 + x] ^= 1
 
     def menu_top(self):                               # the menu shows 4 at a time and scrolls
         return max(0, min(len(GAMES) - 4, self.sel - 1))
@@ -562,6 +583,20 @@ class Runner:
             g.set_font("f4x6"); g.centre(63, "W/S PICK  SPACE PLAY  ESC BACK")
             return
         self.game.draw(g, self.best.get(self.game.name, 0))
+        if self.state == "play": self.draw_pointer(g)
+        if self.state == "over" and getattr(self.game, "over_bar", False):
+            # a thin bar across the top, so the board stays in view (where the mines were, the last move)
+            res = getattr(self.game, "result", None) or getattr(self.game, "banner", None) or "GAME OVER"
+            g.color = 1; g.box(0, 0, 128, 9); g.color = 0; g.set_font("f4x6")
+            if self.t > 0.8 and int(self.t / 2) % 2:
+                g.text(2, 7, "SPACE: AGAIN"); g.text(126 - g.width("ESC: MENU"), 7, "ESC: MENU")
+            else:
+                g.text(2, 7, res)
+                if res == getattr(self.game, "result", None): right = "WINS %d" % self.best.get(self.game.name, 0)
+                else: right = ("NEW BEST %d" if self.new_best else "SCORE %d") % self.game.score
+                g.text(126 - g.width(right), 7, right)
+            g.color = 1
+            return
         if self.state == "paused":
             g.color = 0; g.box(28, 20, 72, 20); g.color = 1; g.frame(28, 20, 72, 20)
             g.set_font("helvB10"); g.centre(34, "PAUSED")

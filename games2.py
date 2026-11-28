@@ -29,6 +29,7 @@ def w35(s): return len(str(s)) * 4 - 1
 # ====================================================================== Minesweeper
 class Mines:
     name, title = "mines", "Minesweeper"
+    over_bar = True; pointer = True
     C, R, N, CS, X0, Y0 = 21, 9, 26, 6, 1, 9            # 21 x 9 cells of 6 px, 26 mines
 
     def __init__(self):
@@ -58,7 +59,7 @@ class Mines:
                     if not self.open[b][a] and not self.flag[b][a]: self.reveal(a, b)
             return
         if self.mine[y][x]:
-            self.boom = (x, y); self.over = True; return
+            self.boom = (x, y); self.over = True; self.banner = "BOOM!"; return
         stack = [(x, y)]
         while stack:
             a, b = stack.pop()
@@ -67,7 +68,7 @@ class Mines:
             if self.count(a, b) == 0: stack += [p for p in self.near(a, b) if not self.open[p[1]][p[0]]]
         if sum(not self.open[b][a] for a in range(self.C) for b in range(self.R)) == self.N:
             self.won = True; self.over = True
-            self.score = max(1, 999 - int(self.t))
+            self.score = max(1, 999 - int(self.t)); self.banner = "CLEARED IN %ds!" % int(self.t)
 
     def cell_at(self, at):
         if not at: return None
@@ -109,9 +110,12 @@ class Mines:
                 if self.open[y][x]:
                     n = self.count(x, y)
                     if n: t35(g, px + 1, py, n)
-                elif self.over and self.mine[y][x]:
-                    g.box(px + 1, py + 1, 3, 3)
-                    if self.boom == (x, y): g.frame(px - 1, py - 1, 7, 7)
+                elif self.over and self.mine[y][x] and not self.flag[y][x]:
+                    g.disc(px + 2, py + 2, 2)                          # a mine
+                    if self.boom == (x, y):                            # the one that went off
+                        g.box(px - 1, py - 1, 7, 7); g.color = 0; g.disc(px + 2, py + 2, 2); g.color = 1
+                elif self.over and self.flag[y][x] and not self.mine[y][x]:
+                    g.line(px, py, px + 4, py + 4); g.line(px + 4, py, px, py + 4)   # a flag that was wrong
                 else:
                     g.box(px, py, 5, 5)
                     if self.flag[y][x]:
@@ -124,6 +128,7 @@ class Mines:
 # ====================================================================== 2048
 class Twenty48:
     name, title = "2048", "2048"
+    over_bar = True; pointer = True
     TS = 15                                             # tile size (4 x 15 + 3 = 63 px)
 
     def __init__(self):
@@ -316,6 +321,7 @@ UPS = [("Drill power", 25), ("Fuel tank", 18), ("Hull", 18), ("Cargo bay", 30)]
 
 class Drill:
     name, title = "drill", "Deep Drill"
+    over_bar = True
     COLS, ROWS, CS, VR = 16, 140, 8, 7
     E, DIRT, STONE, ROCK, LAVA = 0, 1, 2, 3, 4
 
@@ -418,8 +424,8 @@ class Drill:
             self.fall += dt
             if self.fall > 0.09: self.fall = 0; self.r += 1; self.deep = max(self.deep, self.r)
         else: self.fall = 0
-        if self.hull <= 0: self.over = True; self.why = "THE POD BROKE"
-        elif self.fuel <= 0 and self.r > 0: self.over = True; self.why = "OUT OF FUEL"
+        if self.hull <= 0: self.over = True; self.why = self.banner = "THE POD BROKE"
+        elif self.fuel <= 0 and self.r > 0: self.over = True; self.why = self.banner = "OUT OF FUEL"
 
     def draw(self, g, best):
         g.set_font("f4x6")
@@ -572,6 +578,7 @@ def square_at(at):
 
 class BoardGame:
     """Cursor / mouse picking for Checkers and Chess, and the Pi thinking on its own thread."""
+    over_bar = True; pointer = True
     def __init__(self):
         self.cur = (6, 3); self.sel = None; self.rep = Repeat(0.2, 0.09); self.thinking = False
         self.over = False; self.result = None; self.score = 0; self.last = ""; self.msg = ""
@@ -980,7 +987,8 @@ class Doodle:
 
     def __init__(self):
         self.px = bytearray(128 * 64); self.x, self.y = 64.0, 32.0; self.pen = False; self.erase = False
-        self.size = 1; self.undo = []; self.last = None; self.msg = "Draw with the mouse, or Space + arrows"; self.msg_t = 3.0
+        self.size = 1; self.undo = []; self.last = None; self.msg = "H: HELP  (WHAT THE KEYS DO)"; self.msg_t = 5.0
+        self.help = False
         self.score = 0; self.over = False; self.clear_ask = 0.0; self.stroke = False; self.rep = Repeat(0.12, 0.03)
 
     def say(self, m, t=2.5): self.msg = m; self.msg_t = t
@@ -1037,10 +1045,11 @@ class Doodle:
             elif ch == "u":
                 if self.undo: self.px = bytearray(self.undo.pop()); self.say("Undone")
             elif ch == "i": self.snap(); self.px = bytearray(1 - v for v in self.px); self.say("Inverted")
-            elif ch == "c":
-                if time.time() - self.clear_ask < 2: self.snap(); self.px = bytearray(128 * 64); self.say("Cleared")
-                else: self.clear_ask = time.time(); self.say("Press C again to clear it all")
+            elif ch in ("c", "n"):
+                self.snap(); self.px = bytearray(128 * 64); self.say("Started over (U brings it back)")
             elif ch == "\r": self.save()
+            elif ch in ("h", "?", "/"): self.help = not self.help; continue
+            if self.help and ch != " ": self.help = False
 
     def mouse(self, m):
         btn = m.get("btn", 0)
@@ -1073,9 +1082,17 @@ class Doodle:
                 if self.pen: self.line(ox, oy, self.x, self.y, 0 if self.erase else 1)
 
     def draw(self, g, best):
+        if self.help:                                      # what the keys do
+            g.set_font("f4x6"); g.centre(6, "DOODLE KEYS  (H TO CLOSE)"); g.hline(0, 8, 128)
+            rows = (("SPACE", "PEN UP / DOWN"), ("ARROWS", "MOVE, DRAWS IF PEN DOWN"), ("E", "ERASER ON / OFF"),
+                    ("B", "BRUSH SIZE 1 2 3"), ("F", "FILL"), ("U", "UNDO"), ("C", "START OVER"), ("ENTER", "SAVE TO PICTURES"))
+            for i, (k, v) in enumerate(rows):
+                g.text(1, 15 + i * 6, k); g.text(30, 15 + i * 6, v)
+            g.centre(63, "MOUSE: LEFT DRAWS, RIGHT RUBS")
+            return
         g.buf[:] = self.px
         x, y = int(self.x), int(self.y)
-        if int(time.time() * 4) % 2 or self.pen:            # the cursor: a small cross that shows on ink and paper
+        if True:                                           # the cursor (steady): a small cross that shows on ink and paper
             for (a, b) in ((x - 2, y), (x - 1, y), (x + 1, y), (x + 2, y), (x, y - 2), (x, y - 1), (x, y + 1), (x, y + 2)):
                 if 0 <= a < 128 and 0 <= b < 64: g.buf[b * 128 + a] ^= 1
         if self.msg_t > 0:

@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.2"
+VERSION = "2.2.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1422,6 +1422,12 @@ def kbd_loop():
             i = info[path]
             want = (i["kbd"] and want_k) or (i["mouse"] and game_on)
             if want != i["grabbed"]:
+                if want:
+                    # take it over only once every key on it is up: grabbing while Ctrl+Alt (or F4) is still held
+                    # would leave the desktop thinking those keys never came up (stuck modifiers, odd typing)
+                    try: held = d.active_keys()
+                    except OSError: held = []
+                    if held: continue
                 try: d.grab() if want else d.ungrab()
                 except OSError: pass
                 i["grabbed"] = want
