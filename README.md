@@ -200,6 +200,11 @@ While any music plays (MIDI, MP3 or Opus), a bar sits at the bottom of the remot
 
 The **play / pause, next and back buttons on a Bluetooth speaker or headphones** work too, for MIDI, MP3 and Opus (so do the media keys on a keyboard that has them). The Pi's Bluetooth turns those buttons into a small input device, and Tidy OLED listens to it. Pair and connect the speaker with **F4**. If the buttons do nothing, turn the speaker off and on again so it reconnects after Tidy OLED has started.
 
+### If the music stutters when you move the mouse
+
+- **Bluetooth mouse + Bluetooth speaker:** the Pi 400 has one small radio for Bluetooth *and* Wi-Fi. A Bluetooth mouse sends its position many times a second, and the speaker's music has to squeeze in between, so moving the mouse makes it skip. Use a USB mouse (or a mouse with its own USB dongle), and if you can, use Ethernet instead of Wi-Fi: that frees up the radio for the speaker.
+- **Sound through HDMI or USB:** this is the Pi being busy. Tidy OLED already gives the music player first call on the CPU, and since 2.7.1 it no longer wakes up for every mouse move outside the games.
+
 ## Bluetooth on the screen (F4)
 
 Pair a Bluetooth mouse, keyboard, headphones or game controller with just the Pi 400's keyboard. No mouse is needed to click the desktop's Bluetooth icon.

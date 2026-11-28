@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.7"
+VERSION = "2.7.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1592,10 +1592,19 @@ def kbd_loop():
             grabbed = want_k
             if not devs:
                 time.sleep(0.5); continue
+            # outside the games a mouse only has to wake the screen, so it's looked at 4 times a second rather than on
+            # each of its hundreds of moves a second (fewer wake-ups for the Pi while music plays)
+            quiet = [d for p_, d in devs.items() if not game_on and info[p_]["mouse"] and not info[p_]["kbd"]]
+            watch = [d for d in devs.values() if d not in quiet]
             try:
-                r, _, _ = select.select(list(devs.values()), [], [], 0.2)
+                r, _, _ = select.select(watch, [], [], 0.25) if watch else (time.sleep(0.25) or ([], [], []))
             except (OSError, ValueError):
                 devs = {}; continue
+            for d in quiet:
+                try:
+                    if any(True for _ in d.read()): TOUCH["t"] = ms()
+                except BlockingIOError: pass
+                except OSError: devs.pop(d.path, None)
             for d in r:
                 try:
                     evs = list(d.read())
