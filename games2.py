@@ -578,21 +578,25 @@ def square_at(at):
 
 class BoardGame:
     """Cursor / mouse picking for Checkers and Chess, and the Pi thinking on its own thread."""
-    over_bar = True; pointer = True
+    over_bar = True; pointer = True; flip = False     # flip: the board is drawn turned round (you at the top)
     def __init__(self):
         self.cur = (6, 3); self.sel = None; self.rep = Repeat(0.2, 0.09); self.thinking = False
         self.over = False; self.result = None; self.score = 0; self.last = ""; self.msg = ""
 
+    def v(self, rc):                                     # a board square <-> where it is on the screen
+        return (7 - rc[0], 7 - rc[1]) if rc and self.flip else rc
+
     def mouse(self, m):
-        s = square_at(m["abs"])
+        s = self.v(square_at(m["abs"]))
         if s: self.cur = s
         for b, at in m["clicks"]:
-            s = square_at(at)
+            s = self.v(square_at(at))
             if s: self.cur = s; self.pick()
         return []
 
     def move_cursor(self, presses, held, dt):
-        for a, (dr, dc) in (("left", (0, -1)), ("right", (0, 1)), ("up", (-1, 0)), ("down", (1, 0))):
+        k = -1 if self.flip else 1
+        for a, (dr, dc) in (("left", (0, -k)), ("right", (0, k)), ("up", (-k, 0)), ("down", (k, 0))):
             for _ in range(self.rep.fire(a, held, presses, dt)):
                 self.cur = (max(0, min(7, self.cur[0] + dr)), max(0, min(7, self.cur[1] + dc)))
 
@@ -605,9 +609,10 @@ class BoardGame:
         threading.Thread(target=run, daemon=True).start()
 
 
-# ====================================================================== Checkers (you: white, from the bottom)
+# ====================================================================== Checkers (you: white, starting at the top)
 class Checkers(BoardGame):
     name, title = "checkers", "Checkers"
+    flip = True
 
     def __init__(self):
         super().__init__()
@@ -724,12 +729,13 @@ class Checkers(BoardGame):
 
     def draw(self, g, best):
         blink = int(time.time() * 3) % 2
-        board(g, self.cur, self.sel, [mv[0][-1] for mv in self.options()], blink)
+        v = self.v
+        board(g, v(self.cur), v(self.sel), [v(mv[0][-1]) for mv in self.options()], blink)
         for r in range(8):
             for c in range(8):
                 p = self.b[r][c]
                 if not p: continue
-                x, y = c * 8 + 3, r * 8 + 3
+                vr, vc = v((r, c)); x, y = vc * 8 + 3, vr * 8 + 3
                 g.color = 0; g.disc(x, y, 4); g.color = 1
                 if p.lower() == "w": g.circle(x, y, 3)
                 else: g.disc(x, y, 3)

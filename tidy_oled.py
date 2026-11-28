@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.6"
+VERSION = "2.6.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -61,7 +61,7 @@ CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "f
                "pages": {"skip": ""},
                "remote": {"port": "8099", "listen": "127.0.0.1"},
                "midi": {"folder": "~/Music/MIDI", "soundfont": ""},
-               "mp3": {"folder": "~/Music", "opus_bitrate": "96k"},
+               "mp3": {"folder": "~/Music", "opus_bitrate": "32k"},
                "power": {"sensor": "auto", "shunt_ohms": "0.1"},
                "update": {"repo": "https://github.com/hardwaremack-prog/tidy-oled-pi", "branch": "main"},
                "care": {"pixel_shift": "yes", "shift_minutes": "3", "dim_minutes": "5", "dim_contrast": "30", "day_dim_contrast": "140",
@@ -1908,7 +1908,8 @@ def remote_server():
                 elif do in ("toggle", "stop"): getattr(mp, do)()
                 elif do in ("next", "prev"): mp.next(1 if do == "next" else -1)
                 elif do == "convert":
-                    err = mp.conv.start((q.get("del") or ["0"])[0] == "1")
+                    err = mp.conv.start((q.get("del") or ["0"])[0] == "1", (q.get("br") or [""])[0],
+                                        "opus" if (q.get("job") or [""])[0] == "opus" else "mp3")
                     if err: return self.send(409, json.dumps({"error": err}))
                 elif do == "cancel": mp.conv.cancel()
                 elif do == "vol":
@@ -1968,7 +1969,8 @@ def main():
     threading.Thread(target=net_loop, daemon=True).start()
     ctl = Carousel(); LIVE["ctl"] = ctl
     try:
-        MP3["p"] = APPS_MOD.Mp3Player(CFG["mp3"]["folder"]); MP3["p"].conv.bitrate = CFG["mp3"]["opus_bitrate"].strip() or "96k"
+        MP3["p"] = APPS_MOD.Mp3Player(CFG["mp3"]["folder"]); MP3["p"].conv.bitrate = CFG["mp3"]["opus_bitrate"].strip() or "32k"
+        if MP3["p"].conv.bitrate not in APPS_MOD.QUALITY: MP3["p"].conv.bitrate = "32k"
     except Exception as e: print("[tidy-oled] MP3 player can't start (%s)" % e, file=sys.stderr)
 
     def hook(k, v):

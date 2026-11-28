@@ -152,7 +152,7 @@ How to play:
 - **Paradrop:** A/D (or the mouse) turns the gun, and Space fires (hold it for rapid fire). Shoot the helicopters and paratroopers; four landed on one side and they storm the gun. From level 2, jets drop bombs you can shoot down.
 - **Deep Drill:** W A S D digs and flies. Dig down for ore (C, I, S, G, R, E, D, M are worth more the deeper they are), mind the lava, and fly back up: at the surface your ore sells and the pod refuels and repairs. Space at the surface opens the upgrade shop.
 - **StuntCopter:** fly with W A S D (or the mouse) and drop the stuntman with Space into the moving hay wagon. Landing near the middle scores more; birds join from level 2.
-- **Checkers:** you're white. Pick a piece (Space or a click), then where it goes; the dots show where it can go. Jumps are a must, and kings go both ways.
+- **Checkers:** you're white and start at the top of the board. Pick a piece (Space or a click), then where it goes; the dots show where it can go. Jumps are a must, and kings go both ways.
 - **Chess:** you're white. Pick a piece, then a square with a dot. It handles castling, en passant and promotion to a queen. **L** changes the Pi's level (1 to 3).
 - **Doodle:** draw on the screen. Drag with the left mouse button to draw and the right button to rub out, or use the arrows with **Space** for the pen. **E** eraser, **B** brush size, **F** fill, **U** undo, **I** invert, **C** starts over (U brings it back), **H** shows all the keys on the screen, and **Enter saves a PNG to your Pictures folder**. The remote has buttons for all of these. Your drawing stays while the games are open.
 
@@ -170,11 +170,22 @@ The remote has a **Music while you play** box. Drag MIDI files (`.mid`, `.midi`,
 
 The switch at the top of the box slides between **MIDI**, **MP3** and **OPUS**. MP3 and OPUS list the files in your `~/Music` folder (and its sub-folders) with their sizes. Click one to play it; it goes on to the next by itself. Drop `.mp3` or `.opus` files on the window to add them to `~/Music`. The **Volume** slider here is the Pi's own volume. Only one kind plays at a time: starting an MP3 stops the MIDI song, and the other way round.
 
-**Convert to Opus** (in the MP3 view) turns every MP3 into an Opus file next to it, at 96 kbps, which sounds the same at roughly half the size. A bar shows how far along it is, and **Stop converting** stops after the current song.
+**Convert to Opus** (in the MP3 view) turns every MP3 into an Opus file next to it. Pick the **Size** first:
+
+| Size | About | A 4-minute song |
+|---|---|---|
+| Tiny: 24 kbps, mono | 1/10 of a 256k MP3 | 0.7 MB |
+| **Small: 32 kbps** (the default) | 1/8 | 1 MB |
+| Medium: 48 kbps | 1/5 | 1.4 MB |
+| Good: 64 kbps | 1/4 | 1.9 MB |
+| Best: 96 kbps | 1/3 | 2.8 MB |
+
+Small still sounds good on speakers and headphones; pick Good or Best if you listen closely. A bar shows how far along it is, and **Stop** stops after the current song.
 
 - Tick **Delete the MP3 after converting (saves space)** to remove each MP3 once its Opus copy is done. An MP3 is only deleted after the Opus file has been checked to play for the same length, and the song that's playing is kept. Deleted MP3s can't be brought back, so the remote asks first.
 - MP3s that already have an Opus copy are skipped (or, with the box ticked, just tidied away).
-- It uses `ffmpeg`, which the installer adds. You can change the quality with `opus_bitrate` under `[mp3]` in `/etc/tidy-oled.ini`.
+- **Make the Opus files smaller** (in the OPUS view) re-squeezes Opus files that are bigger than the size you picked, for example ones made at a bigger size before. Each one is only replaced if the new file is smaller and plays for the same length.
+- It uses `ffmpeg`, which the installer adds. The size it starts on is `opus_bitrate` under `[mp3]` in `/etc/tidy-oled.ini`.
 
 ## Bluetooth on the screen (F4)
 

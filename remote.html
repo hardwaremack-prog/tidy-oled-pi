@@ -85,6 +85,7 @@
   .seg button.on { color:#fff; background:none; border:none; }
   .pri { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
   .conv { margin-top:10px; padding:10px; border:1px solid var(--line); border-radius:10px; display:flex; flex-direction:column; gap:7px; font-size:13px; }
+  .conv label.q select { flex:1; }
   .conv label { display:flex; gap:7px; align-items:center; cursor:pointer; }
   .conv small { color:var(--mute); }
   .conv small.bad { color:var(--bad, #d33); }
@@ -191,10 +192,11 @@
       </div>
       <div class="vol"><span>Volume</span><input type="range" id="a-vol" min="0" max="100"><output id="o-avol"></output></div>
       <div class="conv" id="convbox">
+        <label class="q">Size <select id="a-q"></select></label>
         <button id="a-conv" class="pri">Convert to Opus</button>
-        <label><input type="checkbox" id="a-del"> Delete the MP3 after converting (saves space)</label>
+        <label id="a-del-l"><input type="checkbox" id="a-del"> Delete the MP3 after converting (saves space)</label>
         <div class="bar hide" id="cbar"><b id="cbar-in"></b></div>
-        <small id="cmsg">Opus sounds the same at about half the size. Each MP3 gets an .opus copy next to it.</small>
+        <small id="cmsg"></small>
       </div>
       <div class="songs" id="asongs"></div>
       <div class="hint" id="ahint"></div>
@@ -564,7 +566,8 @@ function setTab(k) {
   bs.forEach(b => b.classList.toggle('on', b.dataset.k === k));
   document.querySelector('#mtabs i').style.transform = 'translateX(' + (i * 100) + '%)';
   $('p-midi').classList.toggle('hide', k !== 'midi'); $('p-audio').classList.toggle('hide', k === 'midi');
-  $('convbox').classList.toggle('hide', k !== 'mp3');
+  $('a-del-l').classList.toggle('hide', k !== 'mp3');
+  $('cmsg').textContent = ''; $('cmsg').classList.remove('bad');
   $('adrop-t').textContent = k === 'mp3' ? 'Drop MP3 files here' : 'Drop Opus files here';
   $('afile').accept = k === 'mp3' ? '.mp3,audio/mpeg' : '.opus,.ogg,audio/ogg,audio/opus';
   alistKey = ''; alistAt = 0; if (st && st.audio) drawAudio(st.audio);
@@ -577,7 +580,7 @@ function ado(d, extra) {
 }
 async function loadList(a) {
   if (mtab === 'midi') return;
-  const n = mtab === 'mp3' ? a.mp3s : a.opus, k = mtab + n + (a.conv.running ? a.conv.done : '');
+  const n = mtab === 'mp3' ? a.mp3s : a.opus, k = mtab + n + a.conv.running + a.conv.done + a.conv.msg;
   if (k === alistKey && Date.now() - alistAt < 15000) return;
   alistKey = k; alistAt = Date.now();
   try { alist = await (await fetch('/audio/list?kind=' + mtab)).json(); } catch (e) { alist = []; }
@@ -585,7 +588,7 @@ async function loadList(a) {
 }
 let drawnKey = '';
 function drawList(a) {
-  const key = JSON.stringify([mtab, alist.map(f => f.f), a.cur]); if (key === drawnKey) return; drawnKey = key;
+  const key = JSON.stringify([mtab, alist.map(f => f.f + f.mb), a.cur]); if (key === drawnKey) return; drawnKey = key;
   const L = $('asongs'); L.innerHTML = '';
   alist.forEach(f => {
     const row = document.createElement('div'); row.className = 'song' + (f.f === a.cur ? ' cur' : '');
@@ -608,10 +611,18 @@ function drawAudio(a) {
   $('a-stop').disabled = !a.playing;
   const v = $('a-vol'); if (v !== document.activeElement && a.vol != null) { v.value = a.vol; $('o-avol').textContent = a.vol; }
   const c = a.conv, b = $('a-conv'), m = $('cmsg');
-  b.textContent = c.running ? 'Stop converting' : 'Convert to Opus';
-  b.disabled = !c.running && (!a.can_convert || !a.mp3s);
+  const q = $('a-q');
+  if (!q.options.length) Object.entries(c.quality).forEach(([k, t]) => q.add(new Option(t, k)));
+  if (q !== document.activeElement && !q.dataset.picked) q.value = c.bitrate;
+  q.disabled = c.running;
+  const job = mtab === 'opus' ? 'opus' : 'mp3', busyHere = c.running && c.job === job;
+  b.textContent = busyHere ? 'Stop' : job === 'opus' ? 'Make the Opus files smaller' : 'Convert to Opus';
+  b.disabled = c.running ? !busyHere : (!a.can_convert || !(job === 'opus' ? a.opus : a.mp3s));
   $('a-del').disabled = c.running;
   $('cbar').classList.toggle('hide', !c.running);
+  if (!c.running && !c.msg && !m.textContent) m.textContent = job === 'opus'
+    ? 'Re-squeezes Opus files that are bigger than the size above. Each one is only replaced if the new one is smaller.'
+    : 'Each MP3 gets an .opus copy next to it. Small (32 kbps) is about 1/8 the size of a 256 kbps MP3 and still sounds good on speakers.';
   if (c.running) { $('cbar-in').style.width = Math.round(100 * (c.i - 1) / c.n) + '%'; m.textContent = 'Converting ' + c.i + ' of ' + c.n + ': ' + c.name; m.classList.remove('bad'); }
   else if (!a.can_convert) { m.textContent = 'ffmpeg isn\u2019t installed: run the installer again to add it.'; m.classList.add('bad'); }
   else if (c.msg && !m.classList.contains('bad')) m.textContent = c.msg + (c.saved_mb > 0 ? ' \u00b7 ' + c.saved_mb + ' MB saved' : '') + (c.nfailed ? ' \u00b7 ' + c.nfailed + ' didn\u2019t: ' + c.failed.join('; ') : '');
@@ -622,13 +633,16 @@ function drawAudio(a) {
   loadList(a); drawList(a);
 }
 $('a-play').onclick = () => { const a = st && st.audio; if (a && a.playing && a.kind === mtab) ado('toggle'); else if (alist.length) ado('play', '&f=' + encodeURIComponent(alist[0].f)); };
+$('a-q').onchange = () => { $('a-q').dataset.picked = 1; };
 $('a-next').onclick = () => ado('next'); $('a-prev').onclick = () => ado('prev'); $('a-stop').onclick = () => ado('stop');
 $('a-conv').onclick = () => {
   const a = st && st.audio; $('cmsg').classList.remove('bad');
   if (a && a.conv.running) return ado('cancel');
+  const br = '&br=' + $('a-q').value;
+  if (mtab === 'opus') return ado('convert', '&job=opus' + br);
   const del = $('a-del').checked;
   if (del && !confirm('Convert every MP3 to Opus and then delete each MP3 once its Opus copy checks out?\n\nThe MP3s can\u2019t be brought back.')) return;
-  ado('convert', '&del=' + (del ? 1 : 0));
+  ado('convert', '&del=' + (del ? 1 : 0) + br);
 };
 (() => { const v = $('a-vol'); let at = 0;
   v.addEventListener('input', () => { $('o-avol').textContent = v.value; if (Date.now() - at > 200) { at = Date.now(); ado('vol', '&v=' + v.value); } });

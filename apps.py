@@ -114,70 +114,101 @@ class Mp3Player:
                 "can_convert": bool(shutil.which("ffmpeg")), "conv": self.conv.state()}
 
 
+QUALITY = {"24k": "Tiny: 24 kbps, mono", "32k": "Small: 32 kbps", "48k": "Medium: 48 kbps", "64k": "Good: 64 kbps",
+           "96k": "Best: 96 kbps"}
+
+
 class Converter:
-    """MP3s into Opus (with ffmpeg), one at a time in the background; the MP3 can go once its Opus copy checks out."""
-    def __init__(self, player, bitrate="96k"):
-        self.p = player; self.bitrate = bitrate; self.running = False; self.stop_req = False
+    """MP3s into Opus (or big Opus files into smaller ones), with ffmpeg, one at a time in the background.
+    An MP3 only goes once its Opus copy checks out; a shrunk Opus file only replaces the old one if it's smaller."""
+    def __init__(self, player, bitrate="32k"):
+        self.p = player; self.bitrate = bitrate; self.running = False; self.stop_req = False; self.job = "mp3"
         self.n = self.i = self.done = 0; self.failed = []; self.saved = 0; self.deleted = 0; self.name = ""; self.msg = ""
 
-    def start(self, delete_after):
-        if self.running: return "already converting"
-        if not shutil.which("ffmpeg"): return "ffmpeg isn't installed (run the installer again)"
-        todo = [m for m in self.p.files("mp3") if not os.path.exists(os.path.splitext(m)[0] + ".opus")
-                or delete_after]                        # (already converted, but its MP3 is to go: just tidy up)
-        if not todo: self.msg = "Every MP3 already has an Opus copy"; return None
-        self.running = True; self.stop_req = False; self.n = len(todo); self.i = self.done = self.deleted = self.saved = 0
-        self.failed = []; self.msg = ""
-        threading.Thread(target=self._run, args=(todo, delete_after), daemon=True).start()
-        return None
-
-    def cancel(self): self.stop_req = True
-
     @staticmethod
-    def seconds(path):                                # how long a file plays (0 if it can't be read)
+    def probe(path, what):                           # duration / bit_rate of a file (0 if it can't be read, -1 no ffprobe)
         if not shutil.which("ffprobe"): return -1
         try:
-            out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+            out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=" + what, "-of", "csv=p=0", path],
                                  capture_output=True, text=True, timeout=30).stdout.strip()
             return float(out)
         except Exception:
             return 0
 
-    def _run(self, todo, delete_after):
-        for k, mp3 in enumerate(todo):
+    def seconds(self, path): return self.probe(path, "duration")
+
+    def start(self, delete_after, bitrate=None, job="mp3"):
+        if self.running: return "already converting"
+        if not shutil.which("ffmpeg"): return "ffmpeg isn't installed (run the installer again)"
+        if bitrate in QUALITY: self.bitrate = bitrate
+        if job == "opus":                             # shrink: every Opus file that's well above the chosen size
+            todo = self.p.files("opus")
+            if not todo: self.msg = "No Opus files yet"; return None
+        else:
+            todo = [m for m in self.p.files("mp3") if not os.path.exists(os.path.splitext(m)[0] + ".opus")
+                    or delete_after]                    # (already converted, but its MP3 is to go: just tidy up)
+            if not todo: self.msg = "Every MP3 already has an Opus copy (use Make smaller in OPUS)"; return None
+        self.running = True; self.stop_req = False; self.job = job; self.n = len(todo)
+        self.i = self.done = self.deleted = self.saved = 0; self.failed = []; self.msg = ""
+        threading.Thread(target=self._run, args=(todo, delete_after, job), daemon=True).start()
+        return None
+
+    def cancel(self): self.stop_req = True
+
+    def encode(self, src, dst):
+        kbps = self.bitrate
+        args = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", src, "-map", "0:a:0",
+                "-map_metadata", "0", "-c:a", "libopus", "-b:a", kbps, "-vbr", "on", "-compression_level", "10"]
+        if kbps == "24k": args += ["-ac", "1"]                     # so few bits sound better in mono
+        if int(kbps[:-1]) <= 32: args += ["-cutoff", "12000"]
+        r = subprocess.run(args + ["-f", "opus", dst], capture_output=True, text=True, timeout=1800)
+        if r.returncode != 0 or not os.path.exists(dst) or os.path.getsize(dst) < 1024:
+            raise RuntimeError((r.stderr.strip().splitlines() or ["ffmpeg failed"])[-1][:80])
+
+    def same_length(self, a, b):
+        x, y = self.seconds(a), self.seconds(b)
+        return os.path.getsize(b) > 1024 and (x < 0 or (y > 0 and abs(x - y) < max(2.0, x * 0.02)))
+
+    def _run(self, todo, delete_after, job):
+        target = int(self.bitrate[:-1]) * 1000
+        for k, src in enumerate(todo):
             if self.stop_req: self.msg = "Stopped after %d of %d" % (self.done, self.n); break
-            self.i = k + 1; self.name = short(os.path.basename(mp3), 40)
-            out = os.path.splitext(mp3)[0] + ".opus"; tmp = out + ".part"
+            self.i = k + 1; self.name = short(os.path.splitext(os.path.basename(src))[0], 40)
+            out = os.path.splitext(src)[0] + ".opus"; tmp = out + ".part"
             try:
+                if job == "opus":
+                    br = self.probe(src, "bit_rate")
+                    if 0 < br < target * 1.25: self.done += 1; continue      # already that small
+                    self.encode(src, tmp)
+                    if src == self.p.cur: raise RuntimeError("kept: it was playing")
+                    if os.path.getsize(tmp) < os.path.getsize(src) and self.same_length(src, tmp):
+                        self.saved += os.path.getsize(src) - os.path.getsize(tmp); os.replace(tmp, src); self.deleted += 1
+                    else: os.remove(tmp)
+                    self.done += 1; continue
                 if not os.path.exists(out):
-                    r = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", mp3,
-                                        "-map", "0:a:0", "-map_metadata", "0", "-c:a", "libopus", "-b:a", self.bitrate,
-                                        "-vbr", "on", "-f", "opus", tmp], capture_output=True, text=True, timeout=1800)
-                    if r.returncode != 0 or not os.path.exists(tmp) or os.path.getsize(tmp) < 1024:
-                        raise RuntimeError((r.stderr.strip().splitlines() or ["ffmpeg failed"])[-1][:80])
-                    os.replace(tmp, out)
+                    self.encode(src, tmp); os.replace(tmp, out)
                 self.done += 1
                 if delete_after:                           # only once the Opus copy plays for as long as the MP3
-                    a, b = self.seconds(mp3), self.seconds(out)
-                    ok = os.path.getsize(out) > 1024 and (a < 0 or (b > 0 and abs(a - b) < max(2.0, a * 0.02)))
-                    if ok and mp3 != self.p.cur:
-                        self.saved += os.path.getsize(mp3) - os.path.getsize(out); os.remove(mp3); self.deleted += 1
+                    ok = self.same_length(src, out)
+                    if ok and src != self.p.cur:
+                        self.saved += os.path.getsize(src) - os.path.getsize(out); os.remove(src); self.deleted += 1
                     elif ok:
-                        self.failed.append(os.path.basename(mp3) + " (kept: it was playing)")
+                        self.failed.append(os.path.basename(src) + " (kept: it was playing)")
                     else:
-                        self.failed.append(os.path.basename(mp3) + " (kept: the Opus copy didn't check out)")
+                        self.failed.append(os.path.basename(src) + " (kept: the Opus copy didn't check out)")
             except Exception as e:
-                self.failed.append("%s: %s" % (os.path.basename(mp3), e))
+                self.failed.append("%s: %s" % (os.path.basename(src), e))
                 try: os.remove(tmp)
                 except OSError: pass
         else:
-            self.msg = "Converted %d of %d" % (self.done, self.n) + (", deleted %d MP3s" % self.deleted if delete_after else "")
+            self.msg = ("Made %d of %d Opus files smaller" % (self.deleted, self.n) if job == "opus" else
+                        "Converted %d of %d" % (self.done, self.n) + (", deleted %d MP3s" % self.deleted if delete_after else ""))
         self.running = False; self.p.forget()
 
     def state(self):
-        return {"running": self.running, "i": self.i, "n": self.n, "done": self.done, "name": self.name,
+        return {"running": self.running, "job": self.job, "i": self.i, "n": self.n, "done": self.done, "name": self.name,
                 "deleted": self.deleted, "saved_mb": round(self.saved / 1048576, 1), "failed": self.failed[-5:],
-                "nfailed": len(self.failed), "msg": self.msg}
+                "nfailed": len(self.failed), "msg": self.msg, "bitrate": self.bitrate, "quality": QUALITY}
 
 
 # ====================================================================== the Doodle drawings
