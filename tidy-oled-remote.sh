@@ -5,7 +5,9 @@ URL="http://127.0.0.1:${PORT:-8099}"
 
 for b in chromium-browser chromium google-chrome; do
   if command -v "$b" >/dev/null 2>&1; then
-    exec "$b" --app="$URL" --window-size=640,940 --class=TidyOLED >/dev/null 2>&1
+    # its own small profile, so the window size is used even when the browser is already open
+    exec "$b" --app="$URL" --user-data-dir="$HOME/.config/tidy-oled-remote" --window-size=500,640 \
+      --no-first-run --no-default-browser-check --class=TidyOLED >/dev/null 2>&1
   fi
 done
 if command -v firefox >/dev/null 2>&1; then exec firefox --new-window "$URL"; fi

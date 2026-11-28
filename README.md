@@ -52,7 +52,7 @@ It starts by itself at every boot. To check that the screen is seen, run `i2cdet
 The installer puts a **Tidy OLED Remote** icon on the desktop and in the menu (Accessories / System Tools). Double-click it and a window opens that shows the screen **live, pixel for pixel** (like the screen on The Shelf's Home page), with:
 
 - **Previous / Hold this page / Next** (or the arrow keys and Space)
-- **Jump to a page**: click any of the 20 pages. Pages with nothing to show yet are greyed out.
+- **Jump to a page**: pick any of the 20 pages from the list. Pages with nothing to show yet are greyed out.
 - **Turn screen off / on**
 - **Stopwatch start / stop / reset** when you're on the stopwatch page, so you don't need a button for it
 

@@ -9,15 +9,15 @@
   @media (prefers-color-scheme: dark) { :root { --bg:#1b1b19; --card:#262624; --ink:#ecebe6; --mute:#a3a198; --line:#3a3a37; --chip:#30302d; --acc:#6aa9ee; --accbg:#1d3550; --warn:#f09595; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 system-ui, "Segoe UI", sans-serif; }
-  main { max-width:620px; margin:0 auto; padding:16px; }
-  header { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+  main { max-width:520px; margin:0 auto; padding:10px; }
+  header { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
   header h1 { font-size:18px; font-weight:600; margin:0; }
   header .who { color:var(--mute); font-size:13px; }
   .pill { margin-left:auto; font-size:12px; padding:3px 10px; border-radius:20px; background:var(--chip); color:var(--mute); white-space:nowrap; }
   .pill.ok { background:#eaf3de; color:#27500a; } .pill.bad { background:#fcebeb; color:#791f1f; }
   @media (prefers-color-scheme: dark) { .pill.ok { background:#27500a; color:#c0dd97; } .pill.bad { background:#501313; color:#f7c1c1; } }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:12px; }
-  .bezel { background:#0b0b0c; border-radius:12px; padding:18px; position:relative; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:10px; }
+  .bezel { background:#0b0b0c; border-radius:10px; padding:12px; position:relative; }
   canvas { display:block; width:100%; image-rendering:pixelated; border-radius:2px; }
   .off { position:absolute; inset:0; display:none; align-items:center; justify-content:center; color:#888; font-size:14px; }
   .asleep canvas { opacity:.15; } .asleep .off { display:flex; }
@@ -26,7 +26,7 @@
   .now { display:flex; justify-content:space-between; margin-top:8px; font-size:13px; color:var(--mute); }
   .now b { color:var(--ink); font-weight:600; }
   .row { display:flex; gap:8px; flex-wrap:wrap; }
-  button { font:inherit; font-size:14px; border:1px solid var(--line); background:var(--chip); color:var(--ink); border-radius:10px; padding:10px 14px; cursor:pointer; flex:1; min-width:0; }
+  button, select { font:inherit; font-size:14px; border:1px solid var(--line); background:var(--chip); color:var(--ink); border-radius:10px; padding:8px 10px; cursor:pointer; flex:1; min-width:0; }
   button:hover { border-color:var(--mute); } button:active { transform:translateY(1px); }
   button.on { background:var(--accbg); border-color:var(--acc); color:var(--acc); }
   button:disabled { opacity:.4; cursor:default; }
@@ -75,14 +75,12 @@
         <button id="b-swr">Reset</button>
       </div>
       <div class="row" style="margin-top:8px">
-        <button id="b-power">Turn screen off</button>
+        <select id="pages" aria-label="Jump to a page" style="flex:2"></select>
+        <button id="b-power">Screen off</button>
       </div>
     </div>
 
-    <div class="card">
-      <h2>Jump to a page</h2>
-      <div class="pages" id="pages"></div>
-    </div>
+
     <footer>Arrow keys: previous / next &middot; Space: hold &middot; v<span id="ver"></span></footer>
   </div>
 </main>
@@ -122,17 +120,16 @@ function buildPages(list) {
   const key = list.map(p => p.id + p.ready + p.skip).join();
   if (key === pagesBuilt) return;
   pagesBuilt = key;
-  $('pages').innerHTML = '';
+  const sel = $('pages'); sel.innerHTML = '';
+  const head = document.createElement('option'); head.value = ''; head.textContent = 'Jump to a page...'; sel.appendChild(head);
   list.forEach(p => {
-    const b = document.createElement('button');
-    b.textContent = p.title; b.dataset.id = p.id;
-    b.disabled = !p.ready;
-    if (p.skip) { b.classList.add('skip'); b.title = 'Turned off in settings (you can still jump to it)'; }
-    if (!p.ready) b.title = 'Nothing to show yet';
-    b.onclick = () => post('goto', '&page=' + p.id);
-    $('pages').appendChild(b);
+    const o = document.createElement('option');
+    o.value = p.id; o.disabled = !p.ready;
+    o.textContent = p.title + (!p.ready ? '  (nothing yet)' : p.skip ? '  (turned off)' : '');
+    sel.appendChild(o);
   });
 }
+$('pages').onchange = e => { if (e.target.value) post('goto', '&page=' + e.target.value); e.target.value = ''; };
 
 async function pollState() {
   try {
@@ -143,7 +140,7 @@ async function pollState() {
     $('pill').textContent = st.screen ? 'screen connected' : 'no screen found – mirror only';
     $('pill').className = 'pill ' + (st.screen ? 'ok' : 'bad');
     $('bezel').classList.toggle('asleep', st.asleep);
-    $('b-power').textContent = st.asleep ? 'Turn screen on' : 'Turn screen off';
+    $('b-power').textContent = st.asleep ? 'Screen on' : 'Screen off';
     $('b-hold').textContent = st.held ? 'Let pages turn' : 'Hold this page';
     $('b-hold').classList.toggle('on', st.held);
     const cur = st.pages.find(p => p.id === st.page);
@@ -155,7 +152,6 @@ async function pollState() {
     $('sw').classList.toggle('show', onSw);
     $('b-sw').textContent = st.sw_run ? 'Stop stopwatch' : (st.sw_ms ? 'Carry on' : 'Start stopwatch');
     buildPages(st.pages);
-    document.querySelectorAll('#pages button').forEach(b => b.classList.toggle('cur', b.dataset.id === st.page));
   } catch (e) {}
 }
 
@@ -170,6 +166,8 @@ addEventListener('keydown', e => {
   else if (e.key === 'ArrowLeft') post('prev');
   else if (e.key === ' ') { e.preventDefault(); post('hold'); }
 });
+// opened big (a browser that ignored the size it was asked for)? shrink to fit the remote
+try { if (window.outerWidth > 760 || window.outerHeight > 860) window.resizeTo(500, 640); } catch (e) {}
 setInterval(pollFrame, 100);
 setInterval(pollState, 500);
 pollFrame(); pollState();
