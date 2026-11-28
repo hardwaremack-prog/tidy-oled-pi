@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "1.5"
+VERSION = "1.5.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -57,7 +57,7 @@ CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "f
                "network": {"spike_kb": "500"},
                "pages": {"skip": ""},
                "remote": {"port": "8099", "listen": "127.0.0.1"},
-               "care": {"pixel_shift": "yes", "shift_minutes": "3", "dim_minutes": "5", "dim_contrast": "10",
+               "care": {"pixel_shift": "yes", "shift_minutes": "3", "dim_minutes": "5", "dim_contrast": "30",
                         "night": "dim", "night_start": "23:00", "night_end": "07:00"}})
 for p in ("/etc/tidy-oled.ini", os.path.join(HERE, "tidy-oled.ini")):
     CFG.read(p)
@@ -1234,7 +1234,7 @@ class Screen:
         v = max(0, min(255, int(v)))
         if v == self.level: return
         self.level = v
-        if v < 40: self.cmds([0xD9, 0x11, 0xDB, 0x00, 0x81, v])
+        if v < 40: self.cmds([0xD9, 0x22, 0xDB, 0x20, 0x81, v])   # (a gentler pre-charge: dim but still easy to read)
         else: self.cmds([0xD9, 0xF1, 0xDB, 0x40, 0x81, v])
 
     @staticmethod
@@ -1561,7 +1561,7 @@ def main():
     care = CFG["care"]
     full = max(0, min(255, int(CFG["screen"]["contrast"])))
     dim_ms = int(float(care["dim_minutes"] or 0) * 60000)
-    dim_level = max(0, min(255, int(care["dim_contrast"] or 10)))
+    dim_level = max(0, min(255, int(care["dim_contrast"] or 30)))
     night_kind = care["night"].strip().lower()           # dim / off / no
     shift_on = care.getboolean("pixel_shift"); shift_ms = max(1, float(care["shift_minutes"] or 3)) * 60000
     SHIFTS = [(0, 0), (1, 0), (1, 1), (0, 1)]
@@ -1631,7 +1631,7 @@ def main():
             power(True); asleep = False; last_frame = 0
         # ---- looking after the screen: dim when idle or at night, and move the picture now and then
         busy = MODE["m"] is not None or GAME["r"] is not None or TERM["t"] is not None
-        dim = not busy and ((dim_ms and idle > dim_ms) or (night and night_kind == "dim"))
+        dim = not busy and ((dim_ms and idle > dim_ms) or (night and night_kind == "dim" and idle > 60000))
         CARE["dim"] = bool(dim)
         if scr:
             try:
