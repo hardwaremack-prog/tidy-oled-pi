@@ -51,7 +51,7 @@ It starts by itself at every boot. To check that the screen is seen, run `i2cdet
 
 ![Apps menu](docs/apps.png)
 
-**Ctrl+Alt+A** opens the **APPS** menu on the screen (the remote's **Apps** button does too). It has five folders:
+**Ctrl+Alt+A** opens the **APPS** menu on the screen. So do the **Tidy OLED Apps** icon on the desktop and the remote's **Apps** button. It has five folders:
 
 - **Games:** all the games, with your best scores.
 - **Utilities:** Doodle, Terminal, Bluetooth, Stopwatch, Screen off, and Back to the pages.
@@ -67,7 +67,7 @@ These work straight after installing, from any window: **F4** Bluetooth, **F8** 
 
 ## Tidy OLED Remote (the desktop icon)
 
-The installer puts a **Tidy OLED Remote** icon on the desktop and in the menu (Accessories / System Tools). Double-click it and a window opens that shows the screen **live, pixel for pixel** (like the screen on The Shelf's Home page), with:
+The installer puts two icons on the desktop and in the menu (Accessories / System Tools): **Tidy OLED Remote**, and **Tidy OLED Apps**, which opens the apps menu on the little screen. Double-click it and a window opens that shows the screen **live, pixel for pixel** (like the screen on The Shelf's Home page), with:
 
 - **Previous / Hold this page / Next** (or the arrow keys and Space)
 - **Jump to a page**: pick any of the 20 pages from the list. Pages with nothing to show yet are greyed out.

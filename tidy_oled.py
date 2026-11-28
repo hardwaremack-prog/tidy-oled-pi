@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.3"
+VERSION = "2.3.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1359,7 +1359,7 @@ def change_setting(k, v):
 MODE = {"m": None}                                    # boot / ready / shutdown, for the remote
 KEYS = GAMES_MOD.Keys()
 GAME = {"r": None}                                    # the games' runner while they're open
-KBD = {"on": False, "ok": None, "err": ""}            # the Pi's own keyboard for the games
+KBD = {"on": False, "ok": None, "err": "", "last": 0}            # the Pi's own keyboard for the games
 JB = {"j": None}                                      # the MIDI jukebox
 MP3 = {"p": None}                                     # the MP3 player (the apps menu's MP3 folder)
 APPS = {"a": None}
@@ -1401,128 +1401,134 @@ def kbd_loop():
     except Exception: table = {}
     KBD["ok"] = True
     while True:
-        if not KBD["on"]:
-            for d in devs.values():
-                try: d.close()                        # (closing also lets go of a grab)
-                except OSError: pass
-            devs = {}; info = {}; grabbed = False; scan_at = 0; time.sleep(0.4); continue
-        if time.time() > scan_at:                     # keyboards: anything with letters and a space bar
-            scan_at = time.time() + 5
-            try:
-                for path in evdev.list_devices():
-                    if path in devs: continue
-                    try:
-                        d = evdev.InputDevice(path)
-                        caps = d.capabilities(); keys = caps.get(E.EV_KEY, []); rel = caps.get(E.EV_REL, [])
-                        kb = E.KEY_A in keys and E.KEY_SPACE in keys           # a keyboard
-                        mo = E.REL_X in rel and E.BTN_LEFT in keys             # a mouse
-                        if kb or mo: devs[path] = d; info[path] = {"kbd": kb, "mouse": mo, "grabbed": False}
-                        else: d.close()
-                    except OSError: pass
-                KBD["err"] = "" if any(i["kbd"] for p_, i in info.items() if p_ in devs) else "no keyboard found (is this user in the input group? reboot after installing)"
-            except OSError as e:
-                KBD["err"] = str(e)
-        game_on = GAME["r"] is not None
-        want_k = game_on or TERM["t"] is not None or BT["b"] is not None   # the keyboard: games, terminal, Bluetooth
-        for path, d in devs.items():                     # the mouse: only while the games are open
-            i = info[path]
-            want = (i["kbd"] and want_k) or (i["mouse"] and game_on)
-            if want != i["grabbed"]:
-                if want:
-                    # take it over only once every key on it is up: grabbing while Ctrl+Alt (or F4) is still held
-                    # would leave the desktop thinking those keys never came up (stuck modifiers, odd typing)
-                    try: held = d.active_keys()
-                    except OSError: held = []
-                    if held: continue
-                try: d.grab() if want else d.ungrab()
-                except OSError: pass
-                i["grabbed"] = want
-        if grabbed and not want_k: KEYS.clear()
-        grabbed = want_k
-        if not devs:
-            time.sleep(0.5); continue
         try:
-            r, _, _ = select.select(list(devs.values()), [], [], 0.2)
-        except (OSError, ValueError):
-            devs = {}; continue
-        for d in r:
+            if not KBD["on"]:
+                for d in devs.values():
+                    try: d.close()                        # (closing also lets go of a grab)
+                    except OSError: pass
+                devs = {}; info = {}; grabbed = False; scan_at = 0; time.sleep(0.4); continue
+            if time.time() > scan_at:                     # keyboards: anything with letters and a space bar
+                scan_at = time.time() + 5
+                try:
+                    for path in evdev.list_devices():
+                        if path in devs: continue
+                        try:
+                            d = evdev.InputDevice(path)
+                            caps = d.capabilities(); keys = caps.get(E.EV_KEY, []); rel = caps.get(E.EV_REL, [])
+                            kb = E.KEY_A in keys and E.KEY_SPACE in keys           # a keyboard
+                            mo = E.REL_X in rel and E.BTN_LEFT in keys             # a mouse
+                            if kb or mo: devs[path] = d; info[path] = {"kbd": kb, "mouse": mo, "grabbed": False}
+                            else: d.close()
+                        except OSError: pass
+                    KBD["err"] = "" if any(i["kbd"] for p_, i in info.items() if p_ in devs) else "no keyboard found (is this user in the input group? reboot after installing)"
+                except OSError as e:
+                    KBD["err"] = str(e)
+            game_on = GAME["r"] is not None
+            want_k = game_on or TERM["t"] is not None or BT["b"] is not None   # the keyboard: games, terminal, Bluetooth
+            for path, d in devs.items():                     # the mouse: only while the games are open
+                i = info[path]
+                want = (i["kbd"] and want_k) or (i["mouse"] and game_on)
+                if want != i["grabbed"]:
+                    if want:
+                        # take it over only once every key on it is up: grabbing while Ctrl+Alt (or F4) is still held
+                        # would leave the desktop thinking those keys never came up (stuck modifiers, odd typing)
+                        try: held = d.active_keys()
+                        except OSError: held = []
+                        if held: continue
+                    try: d.grab() if want else d.ungrab()
+                    except OSError: pass
+                    i["grabbed"] = want
+            if grabbed and not want_k: KEYS.clear()
+            grabbed = want_k
+            if not devs:
+                time.sleep(0.5); continue
             try:
-                evs = list(d.read())
-            except OSError:
-                devs.pop(d.path, None); continue
-            for ev in evs:
-                if ev.type in (E.EV_KEY, E.EV_REL): TOUCH["t"] = ms()   # any typing or mouse: you're using it, so no dimming
-                if GAME["r"] is not None and info.get(d.path, {}).get("mouse"):
-                    if ev.type == E.EV_REL and ev.code in (E.REL_X, E.REL_Y):
-                        KEYS.nudge(ev.value if ev.code == E.REL_X else 0, ev.value if ev.code == E.REL_Y else 0)
-                        TOUCH["t"] = ms(); continue
-                    if ev.type == E.EV_KEY and ev.code in (E.BTN_LEFT, E.BTN_RIGHT, E.BTN_MIDDLE):
-                        if ev.value == 1: KEYS.click("R" if ev.code == E.BTN_RIGHT else "L"); TOUCH["t"] = ms()
-                        if ev.value in (0, 1): KEYS.button((2 if ev.code == E.BTN_RIGHT else 1) if ev.value else 0)
+                r, _, _ = select.select(list(devs.values()), [], [], 0.2)
+            except (OSError, ValueError):
+                devs = {}; continue
+            for d in r:
+                try:
+                    evs = list(d.read())
+                except OSError:
+                    devs.pop(d.path, None); continue
+                for ev in evs:
+                    if ev.type in (E.EV_KEY, E.EV_REL): TOUCH["t"] = ms()   # any typing or mouse: you're using it, so no dimming
+                    if ev.type == E.EV_KEY: KBD["last"] = time.time()
+                    if GAME["r"] is not None and info.get(d.path, {}).get("mouse"):
+                        if ev.type == E.EV_REL and ev.code in (E.REL_X, E.REL_Y):
+                            KEYS.nudge(ev.value if ev.code == E.REL_X else 0, ev.value if ev.code == E.REL_Y else 0)
+                            TOUCH["t"] = ms(); continue
+                        if ev.type == E.EV_KEY and ev.code in (E.BTN_LEFT, E.BTN_RIGHT, E.BTN_MIDDLE):
+                            if ev.value == 1: KEYS.click("R" if ev.code == E.BTN_RIGHT else "L"); TOUCH["t"] = ms()
+                            if ev.value in (0, 1): KEYS.button((2 if ev.code == E.BTN_RIGHT else 1) if ev.value else 0)
+                            continue
+                    if ev.type != E.EV_KEY: continue
+                    if GAME["r"] is not None or TERM["t"] is not None: TOUCH["t"] = ms()
+                    if ev.code in CTRL + ALT + SHIFT:
+                        (mods.add if ev.value else mods.discard)(ev.code); continue
+                    ctrl, alt, shift = bool(mods & set(CTRL)), bool(mods & set(ALT)), bool(mods & set(SHIFT))
+                    if ev.value == 1 and ctrl and alt and ev.code == E.KEY_A:   # the apps menu
+                        EV["game"] = "apps"; continue
+                    if ev.value == 1 and ctrl and alt and ev.code == E.KEY_G:   # straight to the games
+                        EV["game"] = "menu"; continue
+                    if ev.value == 1 and ctrl and alt and ev.code == E.KEY_O:
+                        EV["term"] = "toggle"; continue
+                    if ev.value == 1 and ctrl and alt and ev.code in (E.KEY_M, E.KEY_N) and JB["j"]:   # music: play/pause, next
+                        (JB["j"].toggle if ev.code == E.KEY_M else JB["j"].next)(); continue
+                    if GAME["r"] is not None and ev.code in (E.KEY_F6, E.KEY_F7) and JB["j"]:  # music in a game: F6 play/pause, F7 next
+                        if ev.value == 1: (JB["j"].toggle if ev.code == E.KEY_F6 else JB["j"].next)()
                         continue
-                if ev.type != E.EV_KEY: continue
-                if GAME["r"] is not None or TERM["t"] is not None: TOUCH["t"] = ms()
-                if ev.code in CTRL + ALT + SHIFT:
-                    (mods.add if ev.value else mods.discard)(ev.code); continue
-                ctrl, alt, shift = bool(mods & set(CTRL)), bool(mods & set(ALT)), bool(mods & set(SHIFT))
-                if ev.value == 1 and ctrl and alt and ev.code == E.KEY_A:   # the apps menu
-                    EV["game"] = "apps"; continue
-                if ev.value == 1 and ctrl and alt and ev.code == E.KEY_G:   # straight to the games
-                    EV["game"] = "menu"; continue
-                if ev.value == 1 and ctrl and alt and ev.code == E.KEY_O:
-                    EV["term"] = "toggle"; continue
-                if ev.value == 1 and ctrl and alt and ev.code in (E.KEY_M, E.KEY_N) and JB["j"]:   # music: play/pause, next
-                    (JB["j"].toggle if ev.code == E.KEY_M else JB["j"].next)(); continue
-                if GAME["r"] is not None and ev.code in (E.KEY_F6, E.KEY_F7) and JB["j"]:  # music in a game: F6 play/pause, F7 next
-                    if ev.value == 1: (JB["j"].toggle if ev.code == E.KEY_F6 else JB["j"].next)()
-                    continue
-                if ev.value == 1 and ev.code == E.KEY_CAPSLOCK:
-                    caps = not caps; continue
-                if ev.code == E.KEY_F4 and TERM["t"] is None:                  # F4: Bluetooth on the screen
-                    if ev.value == 1: EV["bt"] = "toggle"; TOUCH["t"] = ms()
-                    continue
-                b = BT["b"]
-                if b is not None and TERM["t"] is None:                       # keys on the Bluetooth screen
-                    if ev.value in (1, 2):
-                        TOUCH["t"] = ms()
-                        if ev.code in (E.KEY_UP, E.KEY_W): b.move(-1)
-                        elif ev.code in (E.KEY_DOWN, E.KEY_S): b.move(1)
-                        elif ev.value == 1 and ev.code in (E.KEY_ENTER, E.KEY_KPENTER, E.KEY_SPACE): b.act()
-                        elif ev.value == 1 and ev.code in (E.KEY_DELETE, E.KEY_BACKSPACE): b.remove()
-                        elif ev.value == 1 and ev.code == E.KEY_R: b.rescan()
-                        elif ev.value == 1 and ev.code in (E.KEY_ESC, E.KEY_Q): EV["bt"] = "0"
-                    continue
-                if ev.code in (E.KEY_F8, E.KEY_F9) and TERM["t"] is None:     # F8 / F9: the screen's buttons
-                    if ev.value == 1:
-                        TOUCH["t"] = ms()
-                        if GAME["r"] is not None:
-                            KEYS.tap("pause" if ev.code == E.KEY_F8 else "quit")
-                        elif ev.code == E.KEY_F9:
-                            EV["prev" if shift else "next"] = True
-                        elif LIVE["ctl"] is not None and LIVE["ctl"].page == P_SW:
-                            EV["swreset" if shift else "sw"] = True
-                        elif not shift:
-                            EV["hold"] = True
-                    continue
-                t = TERM["t"]
-                if t is not None:                     # typing into the terminal (held keys repeat)
-                    if ev.value in (1, 2):
-                        sp = SV.special_from_code(ev.code)
-                        if sp: t.write(("\x1b" + sp) if alt and len(sp) == 1 else sp)
-                        elif ev.code in table:
-                            a, b = table[ev.code]
-                            ch = b if shift else a
-                            if caps and a.isalpha(): ch = a if shift else b
-                            t.write(SV.chord(ch, ctrl, alt))
-                    continue
-                if GAME["r"] is None: continue
-                if ev.value == 1:                          # letters for the games that use them (Doodle, Chess...)
-                    if ev.code in (E.KEY_ENTER, E.KEY_KPENTER): KEYS.char("\r")
-                    elif ev.code in table: KEYS.char(table[ev.code][0])
-                a = KEYMAP.get(ev.code)
-                if a:
-                    if ev.value == 1: KEYS.down(a)
-                    elif ev.value == 0: KEYS.up(a)
+                    if ev.value == 1 and ev.code == E.KEY_CAPSLOCK:
+                        caps = not caps; continue
+                    if ev.code == E.KEY_F4 and TERM["t"] is None:                  # F4: Bluetooth on the screen
+                        if ev.value == 1: EV["bt"] = "toggle"; TOUCH["t"] = ms()
+                        continue
+                    b = BT["b"]
+                    if b is not None and TERM["t"] is None:                       # keys on the Bluetooth screen
+                        if ev.value in (1, 2):
+                            TOUCH["t"] = ms()
+                            if ev.code in (E.KEY_UP, E.KEY_W): b.move(-1)
+                            elif ev.code in (E.KEY_DOWN, E.KEY_S): b.move(1)
+                            elif ev.value == 1 and ev.code in (E.KEY_ENTER, E.KEY_KPENTER, E.KEY_SPACE): b.act()
+                            elif ev.value == 1 and ev.code in (E.KEY_DELETE, E.KEY_BACKSPACE): b.remove()
+                            elif ev.value == 1 and ev.code == E.KEY_R: b.rescan()
+                            elif ev.value == 1 and ev.code in (E.KEY_ESC, E.KEY_Q): EV["bt"] = "0"
+                        continue
+                    if ev.code in (E.KEY_F8, E.KEY_F9) and TERM["t"] is None:     # F8 / F9: the screen's buttons
+                        if ev.value == 1:
+                            TOUCH["t"] = ms()
+                            if GAME["r"] is not None:
+                                KEYS.tap("pause" if ev.code == E.KEY_F8 else "quit")
+                            elif ev.code == E.KEY_F9:
+                                EV["prev" if shift else "next"] = True
+                            elif LIVE["ctl"] is not None and LIVE["ctl"].page == P_SW:
+                                EV["swreset" if shift else "sw"] = True
+                            elif not shift:
+                                EV["hold"] = True
+                        continue
+                    t = TERM["t"]
+                    if t is not None:                     # typing into the terminal (held keys repeat)
+                        if ev.value in (1, 2):
+                            sp = SV.special_from_code(ev.code)
+                            if sp: t.write(("\x1b" + sp) if alt and len(sp) == 1 else sp)
+                            elif ev.code in table:
+                                a, b = table[ev.code]
+                                ch = b if shift else a
+                                if caps and a.isalpha(): ch = a if shift else b
+                                t.write(SV.chord(ch, ctrl, alt))
+                        continue
+                    if GAME["r"] is None: continue
+                    if ev.value == 1:                          # letters for the games that use them (Doodle, Chess...)
+                        if ev.code in (E.KEY_ENTER, E.KEY_KPENTER): KEYS.char("\r")
+                        elif ev.code in table: KEYS.char(table[ev.code][0])
+                    a = KEYMAP.get(ev.code)
+                    if a:
+                        if ev.value == 1: KEYS.down(a)
+                        elif ev.value == 0: KEYS.up(a)
+        except Exception as e:                        # never let one odd key stop the keyboard for good
+            print("[tidy-oled] keyboard: %s: %s" % (e.__class__.__name__, e), file=sys.stderr)
+            KBD["err"] = "had a hiccup (%s), carried on" % e.__class__.__name__
+            time.sleep(0.5)
 PAGE_TITLES = {"status": "Status", "watch": "Watch", "now_playing": "Now playing", "earth": "Sunlit earth", "news": "News",
                "affirmation": "Affirmation", "clock": "Big clock", "weather": "Weather", "temp_graph": "4-day temps",
                "world_time": "World time", "color": "Color of the day", "cpu_temp": "CPU temp", "messages": "Messages",
@@ -1542,6 +1548,7 @@ def remote_state(local=True):
             "game_extra": gr.game.state() if gr and gr.game and gr.state != "menu" and hasattr(gr.game, "state") else None,
             "games": [{"id": c.name, "title": c.title} for c in GAMES_MOD.GAMES],
             "kbd": KBD["on"], "kbd_ok": KBD["ok"], "kbd_err": KBD["err"],
+            "kbd_ago": int(time.time() - KBD["last"]) if KBD["last"] else None,
             "term": TERM["t"] is not None, "local": local, "mode": MODE["m"],
             "dim": CARE["dim"], "night": CARE["night"], "settings": SET,
             "bt": BT["b"].state() if BT["b"] else None,

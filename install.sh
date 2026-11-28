@@ -30,8 +30,8 @@ systemctl --global disable fluidsynth.service >/dev/null 2>&1 || true
 
 echo "== Copying to /opt/tidy-oled"
 mkdir -p /opt/tidy-oled
-cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/games2.py" "$SRC/gamekit.py" "$SRC/apps.py" "$SRC/sysview.py" "$SRC/btview.py" "$SRC/midi.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" /opt/tidy-oled/
-chmod +x /opt/tidy-oled/tidy-oled-remote.sh
+cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/games2.py" "$SRC/gamekit.py" "$SRC/apps.py" "$SRC/sysview.py" "$SRC/btview.py" "$SRC/midi.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" "$SRC/tidy-oled-apps.sh" "$SRC/tidy-oled-apps.svg" /opt/tidy-oled/
+chmod +x /opt/tidy-oled/tidy-oled-remote.sh /opt/tidy-oled/tidy-oled-apps.sh
 [ -f /etc/tidy-oled.ini ] || cp "$SRC/tidy-oled.ini" /etc/tidy-oled.ini
 usermod -aG i2c,gpio,video,input,systemd-journal,bluetooth "$RUN_USER" || true
 
@@ -81,15 +81,27 @@ Icon=/opt/tidy-oled/tidy-oled.svg
 Terminal=false
 Categories=Utility;System;"
 echo "$DESKTOP_ENTRY" > /usr/share/applications/tidy-oled-remote.desktop
+APPS_ENTRY="[Desktop Entry]
+Type=Application
+Name=Tidy OLED Apps
+Comment=Open the apps menu (Games, Utilities, MP3, MIDI, Pictures) on the little screen
+Exec=/opt/tidy-oled/tidy-oled-apps.sh
+Icon=/opt/tidy-oled/tidy-oled-apps.svg
+Terminal=false
+Categories=Utility;System;"
+echo "$APPS_ENTRY" > /usr/share/applications/tidy-oled-apps.desktop
 RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
 DESK="$(sudo -u "$RUN_USER" xdg-user-dir DESKTOP 2>/dev/null)"
 [ -n "$DESK" ] && [ "$DESK" != "$RUN_HOME" ] || DESK="$RUN_HOME/Desktop"
 mkdir -p "$DESK"
 echo "$DESKTOP_ENTRY" > "$DESK/tidy-oled-remote.desktop"
-chown "$RUN_USER": "$DESK" "$DESK/tidy-oled-remote.desktop"
-chmod +x "$DESK/tidy-oled-remote.desktop"
+echo "$APPS_ENTRY" > "$DESK/tidy-oled-apps.desktop"
+chown "$RUN_USER": "$DESK" "$DESK/tidy-oled-remote.desktop" "$DESK/tidy-oled-apps.desktop"
+chmod +x "$DESK/tidy-oled-remote.desktop" "$DESK/tidy-oled-apps.desktop"
 sudo -u "$RUN_USER" XDG_RUNTIME_DIR=/run/user/$RUN_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$RUN_UID/bus \
   gio set "$DESK/tidy-oled-remote.desktop" metadata::trusted true 2>/dev/null || true
+sudo -u "$RUN_USER" XDG_RUNTIME_DIR=/run/user/$RUN_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$RUN_UID/bus \
+  gio set "$DESK/tidy-oled-apps.desktop" metadata::trusted true 2>/dev/null || true
 
 echo
 echo "== Looking for the screen"
