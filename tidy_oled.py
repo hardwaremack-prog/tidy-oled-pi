@@ -1,0 +1,1372 @@
+#!/usr/bin/env python3
+# Tidy OLED for Raspberry Pi -- the little 128x64 SSD1306 screen, drawn the way TidyOS and The Shelf draw it
+# (their own U8g2 fonts and layouts, pixel for pixel): status, watch face, now playing with bouncing bars,
+# the sunlit earth, news one headline at a time, today's affirmation, big clock, weather, the 4-day
+# temperature graph, world times, color of the day, CPU temperature, messages (from The Shelf) and a stopwatch,
+# plus the Pi's own: CPU speed against stock, power & voltage (and under-voltage warnings), every core's load
+# with RAM and swap, network speed (it jumps to that page by itself when there's a burst of traffic), and the
+# top processes by CPU and by RAM.
+#
+# Wiring (Pi 400 header on the back):  VCC -> pin 1 (3.3V)   SDA -> pin 3   SCL -> pin 5   GND -> pin 6
+# Optional button (does what BOOT does on the boards): pin 11 (GPIO17) and pin 9 (GND)
+#   tap once = hold this page (tap again to let them turn), tap twice = next page,
+#   on the stopwatch page hold 1 s = start / stop, 3 s = reset.
+# Without a button:  sudo systemctl kill -s USR1 tidy-oled  (next page)   -s USR2 (hold / let go)
+#
+# python3 tidy_oled.py              run on the screen
+# python3 tidy_oled.py --preview D  draw every page as a picture into folder D (needs Pillow; no screen needed)
+
+import configparser, json, math, os, re, signal, socket, subprocess, sys, threading, time, urllib.request
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:                                   # (older Python)
+    ZoneInfo = None
+
+VERSION = "1.1"
+HERE = os.path.dirname(os.path.abspath(__file__))
+W, H = 128, 64
+
+with open(os.path.join(HERE, "oled_data.json")) as f:
+    DATA = json.load(f)
+FONTS = DATA["fonts"]
+WORLD_TOP, WORLD_BOTTOM = DATA["world"]["top"], DATA["world"]["bottom"]
+WORLD = [bytes.fromhex(r) for r in DATA["world"]["rows"]]
+COLOR_NAMES, COLOR_MEANINGS, AFFIRM = DATA["colors"], DATA["meanings"], DATA["affirm"]
+
+WDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def ms():
+    return int(time.monotonic() * 1000)
+
+
+# ====================================================================== settings
+CFG = configparser.ConfigParser()
+CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "flip": "no", "contrast": "207",
+                          "sleep_minutes": "0", "button_gpio": "17"},
+               "place": {"latitude": "", "longitude": "", "city": ""},
+               "shelf": {"url": "http://127.0.0.1:8080"},
+               "network": {"spike_kb": "500"},
+               "pages": {"skip": ""}})
+for p in ("/etc/tidy-oled.ini", os.path.join(HERE, "tidy-oled.ini")):
+    CFG.read(p)
+
+
+# ====================================================================== a little U8g2 (as The Shelf's simulator)
+class Canvas:
+    def __init__(self):
+        self.buf = bytearray(W * H)
+        self.color = 1
+        self.font = None
+        self.moving = False
+
+    def clear(self):
+        self.buf[:] = bytes(W * H)
+
+    def px(self, x, y):
+        x = int(x); y = int(y)
+        if 0 <= x < W and 0 <= y < H:
+            self.buf[y * W + x] = self.color
+
+    def hline(self, x, y, w):
+        y = int(y)
+        if not 0 <= y < H:
+            return
+        x = int(x); a = max(0, x); b = min(W, x + int(w))
+        if b > a:
+            self.buf[y * W + a:y * W + b] = bytes([self.color]) * (b - a)
+
+    def vline(self, x, y, h):
+        for i in range(int(h)):
+            self.px(x, y + i)
+
+    def box(self, x, y, w, h):
+        for j in range(int(h)):
+            self.hline(x, y + j, w)
+
+    def frame(self, x, y, w, h):
+        self.hline(x, y, w); self.hline(x, y + h - 1, w); self.vline(x, y, h); self.vline(x + w - 1, y, h)
+
+    def line(self, x0, y0, x1, y1):
+        x0, y0, x1, y1 = round(x0), round(y0), round(x1), round(y1)
+        dx, dy = abs(x1 - x0), -abs(y1 - y0)
+        sx, sy = (1 if x0 < x1 else -1), (1 if y0 < y1 else -1)
+        e = dx + dy
+        while True:
+            self.px(x0, y0)
+            if x0 == x1 and y0 == y1:
+                break
+            e2 = 2 * e
+            if e2 >= dy:
+                e += dy; x0 += sx
+            if e2 <= dx:
+                e += dx; y0 += sy
+
+    def circle(self, cx, cy, r):
+        x, y, e = r, 0, 1 - r
+        while x >= y:
+            for a, b in ((x, y), (y, x), (-y, x), (-x, y), (-x, -y), (-y, -x), (y, -x), (x, -y)):
+                self.px(cx + a, cy + b)
+            y += 1
+            if e < 0:
+                e += 2 * y + 1
+            else:
+                x -= 1; e += 2 * (y - x) + 1
+
+    def disc(self, cx, cy, r):
+        x, y, e = r, 0, 1 - r
+        while x >= y:
+            self.hline(cx - x, cy + y, 2 * x + 1); self.hline(cx - x, cy - y, 2 * x + 1)
+            self.hline(cx - y, cy + x, 2 * y + 1); self.hline(cx - y, cy - x, 2 * y + 1)
+            y += 1
+            if e < 0:
+                e += 2 * y + 1
+            else:
+                x -= 1; e += 2 * (y - x) + 1
+
+    def rframe(self, x, y, w, h, r):
+        self.hline(x + r, y, w - 2 * r); self.hline(x + r, y + h - 1, w - 2 * r)
+        self.vline(x, y + r, h - 2 * r); self.vline(x + w - 1, y + r, h - 2 * r)
+        for a in range(0, 91, 6):
+            c, s = math.cos(math.radians(a)) * r, math.sin(math.radians(a)) * r
+            self.px(x + r - c, y + r - s); self.px(x + w - 1 - r + c, y + r - s)
+            self.px(x + r - c, y + h - 1 - r + s); self.px(x + w - 1 - r + c, y + h - 1 - r + s)
+
+    def triangle(self, x0, y0, x1, y1, x2, y2):
+        ed = ((x0, y0, x1, y1), (x1, y1, x2, y2), (x2, y2, x0, y0))
+        for y in range(min(y0, y1, y2), max(y0, y1, y2) + 1):
+            xs = []
+            for ax, ay, bx, by in ed:
+                if ay <= y <= by or by <= y <= ay:
+                    if ay == by:
+                        xs += [ax, bx]
+                    else:
+                        xs.append(ax + (bx - ax) * (y - ay) / (by - ay))
+            if xs:
+                a, b = round(min(xs)), round(max(xs))
+                self.hline(a, y, b - a + 1)
+        self.line(x0, y0, x1, y1); self.line(x1, y1, x2, y2); self.line(x2, y2, x0, y0)
+
+    # ---- text, with the boards' fonts
+    def set_font(self, name):
+        self.font = FONTS.get(name)
+
+    def _glyph(self, ch):
+        c = ord(ch)
+        if not (c in (0xB0, 0xB7) or 32 <= c <= 126):
+            c = 63
+        g = self.font["g"]
+        return g.get(str(c)) or g.get("63")
+
+    def width(self, s):
+        if not self.font:
+            return 0
+        s = str(s); w = 0
+        for i, ch in enumerate(s):
+            g = self._glyph(ch)
+            if not g:
+                continue
+            w += max(g[0], g[1] + g[2]) if i == len(s) - 1 else g[0]
+        return w
+
+    def text(self, x, y, s):
+        if not self.font:
+            return
+        a = self.font["a"]
+        for ch in str(s):
+            g = self._glyph(ch)
+            if not g:
+                continue
+            adv, xo, w, rows = g
+            if x + xo + w >= 0 and x + xo < W:
+                for r, bits in enumerate(rows):
+                    if bits:
+                        for i in range(w):
+                            if (bits >> (w - 1 - i)) & 1:
+                                self.px(x + xo + i, y - a + r)
+            x += adv
+
+    def centre(self, y, s):
+        self.text((W - self.width(s)) // 2, y, s)
+
+    def fit(self, x, y, s, max_w=W):
+        s = str(s)
+        while len(s) > 1 and self.width(s) > max_w - x:
+            s = s[:-1]
+        self.text(x, y, s)
+
+    def deg(self, x, y_top, r):                       # a degree sign after text that ends at x
+        self.circle(x + r + 1, y_top + r, r)
+        return x + 2 * r + 3
+
+    def to_ssd1306(self):                             # the screen's memory layout: 8 pages of 128 columns
+        out = bytearray(1024); b = self.buf
+        for p in range(8):
+            base = p * 8 * W
+            for x in range(W):
+                v = 0
+                for k in range(8):
+                    if b[base + k * W + x]:
+                        v |= 1 << k
+                out[p * W + x] = v
+        return out
+
+
+g = Canvas()
+
+# ---- helpers (as on The Shelf)
+SCROLL = 30
+
+
+def plain(s):
+    s = str(s or "")
+    s = re.sub("[‘’]", "'", s); s = re.sub("[“”]", '"', s)
+    s = re.sub("[–—]", "-", s); s = s.replace("…", "...").replace(" ", " ").replace("&amp;", "&")
+    return re.sub(r"[^\x20-\x7e]", "", s).strip()
+
+
+def pass_ms(tw):
+    return 0 if tw <= 128 else 1500 + (tw - 128) * 1000 // SCROLL + 1500
+
+
+def draw_pass(y, t, el):                              # wait 1.5 s, slide until the end shows, wait 1.5 s
+    tw = g.width(t)
+    if tw <= 128:
+        g.text((128 - tw) // 2, y, t); return
+    g.moving = True
+    off = 0 if el < 1500 else min((el - 1500) * SCROLL // 1000, tw - 128)
+    g.text(-off, y, t)
+
+
+def draw_loop(y, t, el):                              # round and round (the song name)
+    tw = g.width(t)
+    if tw <= 128:
+        g.text((128 - tw) // 2, y, t); return
+    g.moving = True
+    span = tw + 40
+    off = 0 if el < 1500 else ((el - 1500) * SCROLL // 1000) % span
+    g.text(-off, y, t); g.text(span - off, y, t)
+
+
+def header(t):
+    g.set_font("f5x7"); g.text((128 - g.width(t)) // 2, 7, t); g.hline(0, 10, 128)
+
+
+def ampm(t):
+    return "%d:%02d %s" % (t.hour % 12 or 12, t.minute, "AM" if t.hour < 12 else "PM")
+
+
+def now_local():
+    return datetime.now().astimezone()
+
+
+def clock_ok():
+    return time.time() > 1700000000
+
+
+def wd(t):                                            # Python Monday=0 -> Sunday=0
+    return WDAY[(t.weekday() + 1) % 7]
+
+
+# ====================================================================== what the screen shows (filled in the background)
+class State:
+    lock = threading.Lock()
+    host = socket.gethostname()
+    model = "PI"
+    ip = ""
+    ssid = ""
+    rssi = None
+    wired = False
+    st_total = 0
+    st_used = 0
+    st_kind = "SD"
+    ram_free = 0
+    cpu_pct = 0
+    cpu_mhz = 0
+    temp_c = 0.0
+    song = ""
+    unread = 0
+    wx = None                                        # dict: temp, code, hi, lo, lat, lon, city
+    temps = []                                       # last 4 days, every 3 h, newest last
+    city_t = None                                    # Moscow, Los Angeles, Tokyo
+    news = []
+    # 1.1: speed, power, cores, network, top processes
+    cores = []                                       # % per core
+    load = (0.0, 0.0, 0.0)
+    ram_total = 0
+    swap_total = 0
+    swap_free = 0
+    stock_mhz = 0
+    max_mhz = 0
+    governor = ""
+    volts_core = None
+    volts_sdram = None
+    watts = None                                     # Pi 5 / 500 only (the power chip can be read)
+    volts_in = None
+    throttled = None
+    net_if = ""
+    rx = 0                                           # bytes a second now
+    tx = 0
+    rx_hist = []                                     # the last 60 seconds
+    tx_hist = []
+    rx_total = 0
+    tx_total = 0
+    top_cpu = []                                     # (name, %)
+    top_ram = []                                     # (name, bytes)
+    procs = 0
+
+
+S = State()
+
+
+def read(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return default
+
+
+def run(cmd, timeout=3):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except Exception:
+        return ""
+
+
+def fetch_json(url, timeout=12):
+    req = urllib.request.Request(url, headers={"User-Agent": "tidy-oled/" + VERSION})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def model_name():
+    m = read("/proc/device-tree/model").replace("\x00", "")
+    k = re.search(r"Raspberry Pi (\d+|Zero 2 W|Zero W|Zero|Compute Module \d+)", m)
+    if not k:
+        return "PI"
+    s = k.group(1)
+    return "PI " + ("CM" + s.split()[-1] if s.startswith("Compute") else s.upper())
+
+
+_cpu_prev = None
+_core_prev = {}
+_net_prev = None
+_proc_prev = {}
+_proc_at = 0.0
+CLK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+PAGE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
+
+
+def stock_mhz():
+    """What the Pi runs at out of the box (not what it's set to)."""
+    m = read("/proc/device-tree/model").replace("\x00", "")
+    if "Pi 500" in m or "Pi 5" in m: return 2400
+    if "Pi 400" in m: return 1800
+    if "Compute Module 4" in m: return 1500
+    if "Pi 4" in m:
+        r = re.search(r"Rev 1\.(\d+)", m)
+        return 1800 if r and int(r.group(1)) >= 4 else 1500
+    if "Pi 3 Model B Plus" in m or "Pi 3 Model A Plus" in m: return 1400
+    if "Pi 3" in m: return 1200
+    if "Zero 2" in m: return 1000
+    return int(read("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", "0") or 0) // 1000
+
+
+def vcgen(*a):
+    return run(["vcgencmd"] + list(a), 2)
+
+
+def read_power():
+    v = re.search(r"([\d.]+)V", vcgen("measure_volts", "core"))
+    S.volts_core = float(v.group(1)) if v else None
+    v = re.search(r"([\d.]+)V", vcgen("measure_volts", "sdram_c"))
+    S.volts_sdram = float(v.group(1)) if v else None
+    t = re.search(r"0x([0-9a-fA-F]+)", vcgen("get_throttled"))
+    S.throttled = int(t.group(1), 16) if t else None
+    adc = vcgen("pmic_read_adc")                      # Pi 5 / 500: every rail's current and voltage
+    if "current" in adc:
+        amps = dict(re.findall(r"(\w+)_A current\(\d+\)=([\d.]+)A", adc))
+        volts = dict(re.findall(r"(\w+)_V volt\(\d+\)=([\d.]+)V", adc))
+        S.watts = sum(float(amps[k]) * float(volts[k]) for k in amps if k in volts)
+        S.volts_in = float(volts["EXT5V"]) if "EXT5V" in volts else None
+
+
+def read_cores():
+    global _core_prev
+    out = []
+    for ln in read("/proc/stat").split("\n"):
+        m = re.match(r"cpu(\d+)\s+(.*)", ln)
+        if not m: continue
+        v = [int(x) for x in m.group(2).split()]; idle = v[3] + (v[4] if len(v) > 4 else 0); tot = sum(v)
+        pv = _core_prev.get(m.group(1))
+        out.append(int(round(100 * ((tot - pv[0]) - (idle - pv[1])) / (tot - pv[0]))) if pv and tot > pv[0] else 0)
+        _core_prev[m.group(1)] = (tot, idle)
+    S.cores = out
+    la = read("/proc/loadavg").split()
+    if len(la) >= 3: S.load = tuple(float(x) for x in la[:3])
+
+
+def read_net():
+    global _net_prev
+    rx = tx = 0; best = ("", -1)
+    for ln in read("/proc/net/dev").split("\n")[2:]:
+        if ":" not in ln: continue
+        name, d = ln.split(":", 1); name = name.strip(); d = d.split()
+        if name == "lo" or name.startswith(("veth", "docker", "br-", "virbr", "podman", "cni", "flannel")): continue
+        r, t = int(d[0]), int(d[8]); rx += r; tx += t
+        if r + t > best[1]: best = (name, r + t)
+    now = time.monotonic()
+    if _net_prev:
+        dt = max(0.2, now - _net_prev[2])
+        S.rx = max(0, int((rx - _net_prev[0]) / dt)); S.tx = max(0, int((tx - _net_prev[1]) / dt))
+        S.rx_hist = (S.rx_hist + [S.rx])[-60:]; S.tx_hist = (S.tx_hist + [S.tx])[-60:]
+    _net_prev = (rx, tx, now)
+    S.rx_total, S.tx_total, S.net_if = rx, tx, best[0]
+
+
+PROC_LABEL = ("python", "python3", "node", "bash", "sh", "java", "perl", "ruby")
+
+
+def proc_name(pid, comm):
+    if comm.split(".")[0] in PROC_LABEL or comm.startswith("python"):
+        args = read("/proc/%s/cmdline" % pid).split("\x00")[1:]
+        for a in args:
+            if a and not a.startswith("-"):
+                return os.path.basename(a.rstrip("/"))[:15]
+    return comm
+
+
+def read_procs():
+    """Like top: who used the CPU in the last couple of seconds, and who holds the most RAM (by name)."""
+    global _proc_prev, _proc_at
+    now = time.monotonic(); dt = now - _proc_at if _proc_at else 0
+    cpu, ram, cur = {}, {}, {}
+    n = 0
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit(): continue
+        st = read("/proc/%s/stat" % pid)
+        if not st: continue
+        try:
+            comm = st[st.index("(") + 1:st.rindex(")")]
+            f = st[st.rindex(")") + 2:].split()
+            ticks = int(f[11]) + int(f[12]); rss = int(f[21]) * PAGE
+        except (ValueError, IndexError):
+            continue
+        n += 1
+        if f[0] == "Z" or f[1] == "2" or pid == "2": continue   # (zombies and the kernel's own threads)
+        name = proc_name(pid, comm)
+        cur[pid] = ticks
+        if dt and pid in _proc_prev:
+            cpu[name] = cpu.get(name, 0) + (ticks - _proc_prev[pid]) / CLK / dt * 100
+        if rss: ram[name] = ram.get(name, 0) + rss
+    _proc_prev, _proc_at = cur, now
+    S.procs = n
+    if dt:
+        S.top_cpu = sorted(((k, v) for k, v in cpu.items() if v >= 0.5), key=lambda x: -x[1])[:3]
+    S.top_ram = sorted(ram.items(), key=lambda x: -x[1])[:3]
+
+
+
+def sys_loop():                                       # once a second: this Pi
+    global _cpu_prev
+    S.model = model_name()
+    S.stock_mhz = stock_mhz()
+    root = run(["findmnt", "-n", "-o", "SOURCE", "/"])
+    S.st_kind = "NVME" if "nvme" in root else "USB" if "/sd" in root else "SD"
+    n = 0
+    while True:
+        try:
+            s = read("/proc/stat").split("\n")[0].split()[1:]
+            v = [int(x) for x in s]; idle = v[3] + (v[4] if len(v) > 4 else 0); tot = sum(v)
+            if _cpu_prev:
+                dt, di = tot - _cpu_prev[0], idle - _cpu_prev[1]
+                S.cpu_pct = int(round(100 * (dt - di) / dt)) if dt else 0
+            _cpu_prev = (tot, idle)
+            mi = read("/proc/meminfo")
+            m = re.search(r"MemAvailable:\s+(\d+)", mi)
+            S.ram_free = int(m.group(1)) * 1024 if m else 0
+            S.temp_c = int(read("/sys/class/thermal/thermal_zone0/temp", "0") or 0) / 1000
+            m = re.search(r"MemTotal:\s+(\d+)", mi); S.ram_total = int(m.group(1)) * 1024 if m else 0
+            m = re.search(r"SwapTotal:\s+(\d+)", mi); S.swap_total = int(m.group(1)) * 1024 if m else 0
+            m = re.search(r"SwapFree:\s+(\d+)", mi); S.swap_free = int(m.group(1)) * 1024 if m else 0
+            S.max_mhz = int(read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq", "0") or 0) // 1000
+            S.governor = read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").strip()
+            read_cores()
+            read_net()
+            if n % 2 == 0:
+                read_procs()
+                read_power()
+            S.cpu_mhz = int(read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", "0") or 0) // 1000
+            if n % 5 == 0:                            # the network, every 5 s
+                ip = ""
+                try:
+                    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+                        sk.connect(("10.255.255.255", 1)); ip = sk.getsockname()[0]
+                except OSError:
+                    pass
+                S.ip = ip if ip and not ip.startswith("127.") else ""
+                S.rssi = None; S.ssid = ""
+                for ln in read("/proc/net/wireless").split("\n")[2:]:
+                    p = ln.split()
+                    if len(p) > 3:
+                        try:
+                            S.rssi = int(float(p[3].rstrip(".")))
+                        except ValueError:
+                            pass
+                S.ssid = run(["iwgetid", "-r"]) if S.rssi is not None else ""
+                S.wired = bool(S.ip) and S.rssi is None
+                st = os.statvfs("/")
+                S.st_total = st.f_blocks * st.f_frsize; S.st_used = (st.f_blocks - st.f_bfree) * st.f_frsize
+            if n % 3 == 0:                            # the song playing (any player that playerctl sees)
+                song = ""
+                if run(["playerctl", "status"], 2) == "Playing":
+                    song = run(["playerctl", "metadata", "--format", "{{artist}} - {{title}}"], 2).strip(" -")
+                    if not song:
+                        song = os.path.basename(run(["playerctl", "metadata", "xesam:url"], 2))
+                S.song = song
+            if n % 15 == 0:                           # new messages on The Shelf, if it runs here
+                try:
+                    lst = fetch_json(CFG["shelf"]["url"].rstrip("/") + "/api/messaging/conversations", 3)
+                    S.unread = sum(int(c.get("unread") or 0) for c in lst)
+                except Exception:
+                    S.unread = 0
+        except Exception as e:
+            print("[tidy-oled] system:", e, file=sys.stderr)
+        n += 1
+        time.sleep(1)
+
+
+def geo():
+    c = CFG["place"]
+    if c["latitude"] and c["longitude"]:
+        return float(c["latitude"]), float(c["longitude"]), c["city"]
+    tries = [("https://ipwho.is/", lambda j: (j["latitude"], j["longitude"], j.get("city", "")) if j.get("success") is not False and j.get("latitude") is not None else None),
+             ("https://ipapi.co/json/", lambda j: (j["latitude"], j["longitude"], j.get("city", "")) if j.get("latitude") is not None else None),
+             ("http://ip-api.com/json/?fields=status,city,lat,lon", lambda j: (j["lat"], j["lon"], j.get("city", "")) if j.get("status") == "success" else None)]
+    for url, pick in tries:
+        try:
+            r = pick(fetch_json(url))
+            if r:
+                return r
+        except Exception:
+            pass
+    return None
+
+
+def weather():
+    gp = geo()
+    if not gp:
+        return
+    lat, lon, city = gp
+    w = fetch_json("https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s&current=temperature_2m,weather_code"
+                   "&daily=temperature_2m_max,temperature_2m_min&hourly=temperature_2m&past_days=4"
+                   "&temperature_unit=fahrenheit&timezone=auto&forecast_days=1" % (lat, lon))
+    off = timedelta(seconds=w.get("utc_offset_seconds", 0))
+    nowu = datetime.now(timezone.utc)
+    pts = []
+    for t, v in zip(w["hourly"]["time"], w["hourly"]["temperature_2m"]):
+        if datetime.fromisoformat(t).replace(tzinfo=timezone.utc) - off > nowu:
+            break
+        pts.append(v)
+    pts = pts[-97:]
+    temps = [round(pts[i]) if pts[i] is not None else 0 for i in range(len(pts) - 1, -1, -3)][::-1]
+    S.temps = temps
+    S.wx = {"temp": round(w["current"]["temperature_2m"]), "code": w["current"]["weather_code"],
+            "hi": round(w["daily"]["temperature_2m_max"][0]), "lo": round(w["daily"]["temperature_2m_min"][0]),
+            "lat": float(lat), "lon": float(lon), "city": plain(city)[:24]}
+
+
+def city_temps():
+    a = fetch_json("https://api.open-meteo.com/v1/forecast?latitude=55.76,34.05,35.68&longitude=37.62,-118.24,139.69"
+                   "&current=temperature_2m&temperature_unit=fahrenheit")
+    if not isinstance(a, list):
+        a = [a]
+    S.city_t = [round(c["current"]["temperature_2m"]) for c in a][:3]
+
+
+def news():
+    for f in ("https://feeds.npr.org/1001/rss.xml", "https://feeds.bbci.co.uk/news/rss.xml"):
+        try:
+            req = urllib.request.Request(f, headers={"User-Agent": "tidy-oled/" + VERSION})
+            with urllib.request.urlopen(req, timeout=12) as r:
+                root = ET.fromstring(r.read())
+            t = [plain(i.findtext("title") or "")[:120] for i in root.iter("item")]
+            t = [x for x in t if x][:6]
+            if t:
+                S.news = t; return
+        except Exception:
+            pass
+
+
+def net_loop():                                       # weather every 25 min, world temps and news every 30
+    due = {weather: 0, city_temps: 0, news: 0}
+    every = {weather: 25 * 60, city_temps: 30 * 60, news: 30 * 60}
+    while True:
+        for fn in due:
+            if time.time() >= due[fn]:
+                try:
+                    fn(); due[fn] = time.time() + every[fn]
+                except Exception as e:
+                    print("[tidy-oled] %s: %s" % (fn.__name__, e), file=sys.stderr)
+                    due[fn] = time.time() + 120          # no internet yet: try again in 2 minutes
+        time.sleep(5)
+
+
+# ====================================================================== pages
+def wx_text(c):
+    if c == 0: return "Clear"
+    if c == 1: return "Mostly clear"
+    if c == 2: return "Partly cloudy"
+    if c == 3: return "Cloudy"
+    if c in (45, 48): return "Fog"
+    if 51 <= c <= 57: return "Drizzle"
+    if 61 <= c <= 67: return "Rain"
+    if 71 <= c <= 77: return "Snow"
+    if 80 <= c <= 82: return "Showers"
+    if c in (85, 86): return "Snow showers"
+    if c >= 95: return "Thunderstorms"
+    return ""
+
+
+def fmt_free(b):
+    return ("%.1fG free" % (b / 1073741824)) if b >= 1073741824 else ("%dM free" % (b // 1048576)) if b >= 1048576 else ("%dK free" % (b // 1024))
+
+
+def draw_status(ctl):
+    g.set_font("helvB08"); g.text(0, 9, S.model)
+    x = g.width(S.model) + 4
+    g.set_font("f5x7"); g.text(x, 9, "v" + VERSION)
+    g.text(128 - g.width(S.st_kind), 9, S.st_kind)
+    g.hline(0, 12, 128)
+    g.set_font("f6x10")
+    if S.ip:
+        l1 = S.host + ".local"
+        if g.width(l1) > 128: g.set_font("f5x7")
+        g.text(0, 24, l1)
+        g.set_font("f6x10")
+        g.fit(0, 35, ("Wi-Fi %d dBm" % S.rssi) if S.rssi is not None else "Ethernet")
+        bottom = "IP " + S.ip
+    else:
+        g.text(0, 24, "Joining network...")
+        g.fit(0, 35, S.ssid or S.host)
+        bottom = S.model.title().replace("Pi", "Pi")
+    if S.st_total > 0:                                # storage: a bar and what's free
+        w = min(62, S.st_used * 62 // S.st_total)
+        g.frame(0, 39, 64, 7); g.box(1, 40, w, 5)
+        g.set_font("f5x7"); fr = fmt_free(S.st_total - S.st_used); g.text(128 - g.width(fr), 46, fr)
+    g.set_font("f4x6")                                # the bottom (yellow) strip
+    ram = fmt_free(S.ram_free).replace(" free", "")
+    g.centre(54, ("BTN 1x hold  2x next   RAM %s" % ram) if ctl.button else ("CPU %d%%   RAM %s free" % (S.cpu_pct, ram)))
+    g.set_font("f6x10"); g.centre(63, bottom)
+
+
+def hand(cx, cy, a, ln, w):
+    s, c = math.sin(a), math.cos(a)
+    tx, ty = cx + round(s * ln), cy - round(c * ln)
+    px, py = round(c * w), round(s * w)
+    g.triangle(cx + px, cy + py, cx - px, cy - py, tx, ty)
+    g.line(cx, cy, tx, ty)
+
+
+def draw_watch():
+    t = now_local()
+    cx, cy = 31, 32
+    g.circle(cx, cy, 31); g.circle(cx, cy, 30)
+    for i in range(60):
+        a = i * math.pi / 30
+        if i % 5 == 0:
+            r0 = 22 if i % 15 == 0 else 24
+            for k in range(-1, (1 if i % 15 == 0 else 0) + 1):     # quarter marks a bit bolder
+                ka = a + k * 0.025
+                g.line(cx + round(math.sin(ka) * r0), cy - round(math.cos(ka) * r0),
+                       cx + round(math.sin(ka) * 28), cy - round(math.cos(ka) * 28))
+        else:
+            g.px(cx + round(math.sin(a) * 27), cy - round(math.cos(a) * 27))
+    sec = t.second + t.microsecond / 1e6
+    mn = t.minute + t.second / 60; hr = (t.hour % 12) + mn / 60
+    hand(cx, cy, hr * math.pi / 6, 15, 2.5)
+    hand(cx, cy, mn * math.pi / 30, 23, 2.0)
+    sa = sec * math.pi / 30                           # a sweeping second hand with a short tail
+    g.line(cx - round(math.sin(sa) * 6), cy + round(math.cos(sa) * 6), cx + round(math.sin(sa) * 26), cy - round(math.cos(sa) * 26))
+    g.disc(cx, cy, 2); g.color = 0; g.px(cx, cy); g.color = 1
+    g.moving = True
+    d = wd(t)[:3].upper()
+    g.set_font("helvB08"); g.text(96 - g.width(d) // 2, 12, d)
+    g.set_font("helvB18"); b = str(t.day); g.text(96 - g.width(b) // 2, 35, b)
+    g.set_font("f5x7"); b = "%s %d" % (MON[t.month - 1], t.year); g.text(96 - g.width(b) // 2, 45, b)
+    g.set_font("f6x10"); b = ampm(t); g.text(96 - g.width(b) // 2, 60, b)
+
+
+def draw_now(el):
+    g.set_font("f5x7")
+    g.disc(3, 7, 2); g.vline(5, 0, 8); g.line(5, 0, 9, 2)    # a music note
+    g.text(13, 7, "NOW PLAYING")
+    g.hline(0, 10, 128)
+    n = plain(S.song)
+    n = re.sub(r"\.[A-Za-z0-9]{1,4}$", "", n).replace("_", " ")
+    g.set_font("helvB12"); draw_loop(34, n, el)
+    g.moving = True                                   # bouncing bars along the bottom
+    f = ms() // 110
+    for i in range(16):
+        h = ((f * 2654435761 + i * 40503) ^ ((f >> 3) * 977)) & 0xFFFFFFFF
+        bh = 2 + (h >> 7) % 15
+        g.box(i * 8 + 1, 64 - bh, 6, bh)
+
+
+def draw_clock():
+    t = now_local()
+    h = t.hour % 12 or 12
+    b = ("%d:%02d" if ms() % 1000 < 600 else "%d %02d") % (h, t.minute)
+    g.set_font("logi32"); tw = g.width(b)
+    g.set_font("helvB08"); ap = "AM" if t.hour < 12 else "PM"; aw = g.width(ap); x = (128 - tw - aw - 3) // 2
+    g.set_font("logi32"); g.text(x, 38, b)
+    g.set_font("helvB08"); g.text(x + tw + 3, 38, ap); g.text(x + tw + 3, 22, ":%02d" % t.second)
+    g.centre(58, "%s, %s %d" % (wd(t), MON[t.month - 1], t.day))
+    g.moving = True
+
+
+def todays_affirmation():
+    t = now_local()
+    return AFFIRM[(t.timetuple().tm_yday - 1 + t.year - 1900) % len(AFFIRM)]   # the same one as on TidyOS
+
+
+def todays_color():
+    return (int(time.time() // 86400) * 7) % len(COLOR_NAMES)
+
+
+def draw_affirm(el):
+    header("TODAY'S AFFIRMATION")
+    for sx in (6, 121):                               # little sparkles
+        g.hline(sx - 2, 4, 5); g.vline(sx, 2, 5)
+    g.set_font("helvB12"); draw_pass(38, plain(todays_affirmation()), el)
+    t = now_local()
+    g.set_font("f5x7"); g.centre(62, "%s, %s %d" % (wd(t), MON[t.month - 1], t.day))
+
+
+def draw_color(el):
+    header("COLOR OF THE DAY")
+    c = todays_color(); name = COLOR_NAMES[c]
+    g.set_font("helvB14")
+    if g.width(name) > 112: g.set_font("helvB10")
+    tw = g.width(name); x = (128 - tw - 12) // 2
+    g.disc(x + 4, 29, 4)                              # a paint dot beside the name
+    g.text(x + 12, 35, name)
+    g.set_font("f6x10"); draw_pass(61, COLOR_MEANINGS[c], el)
+
+
+def draw_temp():
+    header("CPU TEMPERATURE")
+    c = S.temp_c
+    g.rframe(8, 13, 9, 26, 4); g.circle(12, 41, 6); g.disc(12, 41, 4)   # a thermometer
+    g.color = 0; g.box(9, 35, 7, 4); g.color = 1
+    lvl = max(2, min(20, int((c - 20) * 20 / 70))); g.box(10, 37 - lvl, 5, lvl + 3)
+    b = "%.0f" % c
+    g.set_font("helvB18"); g.text(30, 36, b)
+    x = g.deg(30 + g.width(b), 17, 2); g.text(x, 36, "C")
+    b = "%.0f" % (c * 9 / 5 + 32)
+    g.set_font("helvB10"); w = g.width(b) + 7 + g.width("F")
+    g.text(128 - w, 36, b); g.deg(128 - w + g.width(b), 26, 1); g.text(128 - g.width("F"), 36, "F")
+    up = int(float(read("/proc/uptime", "0").split()[0] or 0)) // 60
+    u = ("Up %dd %dh" % (up // 1440, up % 1440 // 60)) if up >= 1440 else ("Up %dh %dm" % (up // 60, up % 60))
+    g.set_font("f5x7"); g.centre(55, "%s - CPU %d%%" % (u, S.cpu_pct))
+    g.centre(63, "%s RAM - %d MHz" % (fmt_free(S.ram_free), S.cpu_mhz))
+
+
+# the sunlit earth: day and night on the world map as they are right now; the sun over the spot where it's
+# straight overhead; where this Pi is (its weather location) blinks
+def sun_position(t):
+    gm = time.gmtime(t)
+    hours = gm.tm_hour + gm.tm_min / 60 + gm.tm_sec / 3600
+    y = 2 * math.pi / 365 * (gm.tm_yday - 1 + (hours - 12) / 24)   # NOAA's approximation
+    decl = (0.006918 - 0.399912 * math.cos(y) + 0.070257 * math.sin(y) - 0.006758 * math.cos(2 * y)
+            + 0.000907 * math.sin(2 * y) - 0.002697 * math.cos(3 * y) + 0.00148 * math.sin(3 * y))
+    eqt = 229.18 * (0.000075 + 0.001868 * math.cos(y) - 0.032077 * math.sin(y) - 0.014615 * math.cos(2 * y) - 0.040849 * math.sin(2 * y))
+    sub = -15.0 * (hours - 12 + eqt / 60)
+    while sub < -180: sub += 360
+    while sub > 180: sub -= 360
+    return decl, sub
+
+
+_earth = {"at": -1, "pix": None, "sun": None}
+
+
+def draw_earth():
+    minute = int(time.time() // 60)
+    if _earth["at"] != minute:                        # the map only changes once a minute
+        decl, sub = sun_position(time.time())
+        sd, cd = math.sin(decl), math.cos(decl)
+        cos_col = [math.cos(math.radians((-180 + (x + 0.5) * 360 / 128) - sub)) for x in range(128)]
+        pix = []
+        for y in range(64):
+            lat = math.radians(WORLD_TOP - (y + 0.5) * (WORLD_TOP - WORLD_BOTTOM) / 64)
+            a, b = math.sin(lat) * sd, math.cos(lat) * cd
+            row = WORLD[y]
+            for x in range(128):
+                z = a + b * cos_col[x]
+                if (row[x >> 3] >> (7 - (x & 7))) & 1:            # land: day, twilight, night
+                    on = True if z > 0.05 else ((x + y) & 1) if z > -0.10 else (not (x & 1) and not (y & 1))
+                else:                                            # the day/night line over the sea
+                    on = abs(z) < 0.025 and (x + y) % 3 == 0
+                if on:
+                    pix.append(y * W + x)
+        _earth.update(at=minute, pix=pix, sun=(round((sub + 180) * 128 / 360),
+                                               round((WORLD_TOP - math.degrees(decl)) * 64 / (WORLD_TOP - WORLD_BOTTOM))))
+    for i in _earth["pix"]:
+        g.buf[i] = 1
+    sx, sy = _earth["sun"]
+    g.color = 0; g.disc(sx, sy, 6); g.color = 1
+    g.disc(sx, sy, 2)
+    for k in range(8):
+        a = k * math.pi / 4; c, d = math.cos(a), math.sin(a)
+        g.line(sx + round(c * 4), sy + round(d * 4), sx + round(c * 6), sy + round(d * 6))
+    if S.wx:                                          # here: flashes between a ring and a spot
+        hx = round((S.wx["lon"] + 180) * 128 / 360); hy = round((WORLD_TOP - S.wx["lat"]) * 64 / (WORLD_TOP - WORLD_BOTTOM))
+        g.color = 0; g.disc(hx, hy, 4); g.color = 1
+        if (ms() // 400) % 2: g.circle(hx, hy, 3)
+        else: g.disc(hx, hy, 2)
+        g.px(hx, hy)
+    b = ampm(now_local())
+    g.set_font("f5x7"); w = g.width(b)
+    g.color = 0; g.box(0, 55, w + 3, 9); g.color = 1
+    g.text(1, 63, b)
+    g.moving = True
+
+
+def draw_weather():
+    wx = S.wx
+    header("WEATHER")
+    b = str(wx["temp"])
+    g.set_font("helvB18"); g.text(0, 38, b)
+    x = g.deg(g.width(b), 19, 2); g.text(x, 38, "F"); x += g.width("F") + 6
+    g.set_font("f6x10")
+    c = wx_text(wx["code"])
+    sp = None                                         # the conditions, over two lines if needed
+    if g.width(c) > 128 - x:
+        for i, ch in enumerate(c):
+            if ch == " " and i * 6 <= 128 - x: sp = i
+    if sp is not None:
+        g.text(x, 24, c[:sp]); g.fit(x, 35, c[sp + 1:])
+    else:
+        g.fit(x, 30, c)
+    g.set_font("f5x7"); g.text(x, 46, "High %d  Low %d" % (wx["hi"], wx["lo"]))
+    g.set_font("f6x10"); g.centre(62, wx["city"] or "Weather")
+
+
+def draw_wxgraph():                                   # the last 4 days of outside temperatures, every 3 hours
+    T = S.temps; n = len(T)
+    lo, hi = min(T), max(T); dlo, dhi = lo, hi
+    if lo < 45 and hi > 20: dlo = min(dlo, 32); dhi = max(dhi, 32)   # keep freezing on the graph when it's near
+    if dhi - dlo < 10: m = (dhi + dlo) / 2; dlo, dhi = m - 5, m + 5
+    X0, X1, Y0, Y1 = 16, 127, 12, 46
+    Y = lambda f: Y1 - round((f - dlo) * (Y1 - Y0) / (dhi - dlo))
+    X = lambda i: X0 + round(i * (X1 - X0) / (n - 1))
+    g.set_font("f5x7"); g.text(0, 7, "OUTSIDE - 4 DAYS")
+    b = str(S.wx["temp"] if S.wx else T[-1]); w = g.width(b) + 4 + g.width("F now")
+    g.text(128 - w, 7, b); g.deg(128 - w + g.width(b) - 1, 1, 1); g.text(128 - g.width("F now"), 7, "F now")
+    g.set_font("f4x6"); g.text(0, Y0 + 5, "%.0f" % dhi); g.text(0, Y1, "%.0f" % dlo)
+    if dlo <= 32 <= dhi:                              # the freezing line, dashed
+        fy = Y(32)
+        for x in range(X0, X1 + 1, 4): g.hline(x, fy, 2)
+        if fy - 3 > Y0 + 6 and fy + 3 < Y1 - 5: g.text(0, fy + 3, "32")
+    # midnights: a dotted line each day, and the day's name underneath (points 3 hours apart, the last one now)
+    now = time.time(); start = now - (n - 1) * 10800
+    d = datetime.fromtimestamp(start).astimezone()
+    mid = start - (d.hour * 3600 + d.minute * 60 + d.second) + 86400
+    prev_x = X(0)
+    g.set_font("f5x7")
+    while True:
+        fi = (mid - start) / 10800
+        mx = X0 + round(fi * (X1 - X0) / (n - 1)) if fi < n - 1 else X(n - 1)
+        nm = wd(datetime.fromtimestamp(mid - 43200))[:3]
+        if mx - prev_x > 16: g.text((prev_x + mx) // 2 - g.width(nm) // 2, 56, nm)
+        if fi >= n - 1: break
+        for y in range(Y0, Y1 + 1, 3): g.px(mx, y)
+        prev_x = mx; mid += 86400
+    for i in range(1, n): g.line(X(i - 1), Y(T[i - 1]), X(i), Y(T[i]))
+    g.disc(X(n - 1), Y(T[n - 1]), 1)
+    g.set_font("f4x6"); g.centre(63, "lo %.0f  hi %.0f  - - freezing" % (lo, hi))
+
+
+_news = {"items": [], "lens": []}
+
+
+def headline_ms(t):
+    g.set_font("helvB12"); return max(4500, pass_ms(g.width(t)))
+
+
+def news_duration():
+    _news["items"] = list(S.news)                     # a snapshot for the whole page
+    _news["lens"] = [headline_ms(t) for t in _news["items"]]
+    return sum(_news["lens"]) or 6000
+
+
+def draw_news(el):
+    items, lens = _news["items"], _news["lens"]
+    if not items: return
+    i, start = 0, 0
+    while i < len(items) - 1 and el - start >= lens[i]:
+        start += lens[i]; i += 1
+    header("NEWS - %d OF %d" % (i + 1, len(items)))
+    g.set_font("helvB12"); draw_pass(36, items[i], el - start)
+    g.moving = True
+    for k in range(len(items)):
+        x = 128 - (len(items) - k) * 8 + 3
+        if k == i: g.disc(x, 58, 2)
+        else: g.circle(x, 58, 2)
+    g.set_font("f5x7"); g.text(0, 62, ampm(now_local()))
+
+
+ZONES = (("Moscow", "Europe/Moscow"), ("Los Angeles", "America/Los_Angeles"), ("Tokyo", "Asia/Tokyo"))
+
+
+def draw_world():
+    header("WORLD TIME")
+    g.set_font("f6x10")
+    for i, (name, tz) in enumerate(ZONES):
+        w = datetime.now(ZoneInfo(tz)) if ZoneInfo else datetime.utcnow()
+        y = 20 + i * 11
+        g.text(0, y, name)
+        g.text(74, y, "%d:%02d%s" % (w.hour % 12 or 12, w.minute, "a" if w.hour < 12 else "p"))
+        if S.city_t:
+            b = str(S.city_t[i]); x = 128 - 5 - g.width(b); g.text(x, y, b); g.deg(x + g.width(b) - 1, y - 8, 1)
+    g.set_font("f6x10"); g.centre(63, "Here " + ampm(now_local()))
+
+
+def draw_msg():
+    header("MESSAGES")
+    b = str(S.unread)
+    g.set_font("logi32"); w = g.width(b)
+    g.set_font("helvB12"); w2 = g.width(" new"); x = (128 - w - w2) // 2
+    g.set_font("logi32"); g.text(x, 46, b)
+    g.set_font("helvB12"); g.text(x + w, 46, " new")
+    g.set_font("f5x7"); g.centre(62, "Open The Shelf to read")
+
+
+def draw_stopwatch(ctl):
+    m_s = ctl.sw_ms(); sec = m_s // 1000; h = sec // 3600; m = (sec // 60) % 60
+    b = ("%d:%02d:%02d" % (h, m, sec % 60)) if h else ("%02d:%02d.%d" % (m, sec % 60, m_s // 100 % 10))
+    header("STOPWATCH - RUNNING" if ctl.sw_run else "STOPWATCH - STOPPED" if m_s else "STOPWATCH")
+    g.set_font("logi32")
+    if g.width(b) > 126: g.set_font("helvB18")
+    g.centre(46 if g.font is FONTS["logi32"] else 40, b)
+    g.set_font("f5x7")
+    if ctl.button:
+        g.centre(62, "Hold button 1 s to stop" if ctl.sw_run else "1 s: go on   3 s: reset" if m_s else "Hold button 1 s to start")
+    else:
+        g.centre(62, "Add a button to use it")
+    if ctl.sw_run: g.moving = True
+
+
+def short(b):
+    b = float(b)
+    for u, k in (("G", 1073741824), ("M", 1048576), ("K", 1024)):
+        if b >= k: return ("%.1f" % (b / k)).rstrip("0").rstrip(".") + u if b / k < 100 else "%d%s" % (b / k, u)
+    return "%dB" % b
+
+
+def arrow(x, y, up):                                  # a small filled arrow, 7 wide, its base on y
+    if up: g.triangle(x, y, x + 6, y, x + 3, y - 6)
+    else: g.triangle(x, y - 6, x + 6, y - 6, x + 3, y)
+
+
+def draw_speed():                                     # CPU speed now, against what this Pi runs at out of the box
+    header("CPU SPEED")
+    stock = S.stock_mhz or S.max_mhz or 1; cur = S.cpu_mhz
+    b = str(cur)
+    g.set_font("helvB18"); g.text(0, 34, b)
+    g.set_font("helvB08"); g.text(_w(b, "helvB18") + 2, 34, "MHz")
+    g.set_font("f5x7")
+    a = "stock %d" % stock; g.text(128 - g.width(a), 20, a)
+    if S.max_mhz and S.max_mhz != stock:
+        a = ("OC %d" if S.max_mhz > stock else "cap %d") % S.max_mhz
+    else:
+        a = "max %d" % (S.max_mhz or stock)
+    g.text(128 - g.width(a), 30, a)
+    top = max(stock, S.max_mhz) * 1.1                 # the bar: now, with a mark where stock is
+    g.frame(0, 37, 128, 8); g.box(1, 38, min(126, int(cur * 126 / top)), 6)
+    sx = int(stock * 126 / top) + 1
+    g.color = 0; g.vline(sx, 38, 6); g.color = 1
+    g.vline(sx, 35, 2); g.vline(sx, 45, 2)
+    pct = round(100 * cur / stock) if stock else 0
+    g.set_font("f6x10")
+    line = ("%d%% of stock" % pct) if pct != 100 else "at stock speed"
+    g.centre(56, line)
+    g.set_font("f4x6"); g.centre(63, "governor: %s" % (S.governor or "?"))
+
+
+def _w(t, font):
+    keep = g.font; g.set_font(font); w = g.width(t); g.font = keep; return w
+
+
+def draw_power():
+    header("POWER & VOLTAGE")
+    g.set_font("helvB18")
+    if S.watts is not None:                           # Pi 5 / 500: the whole board's draw
+        b = "%.1f" % S.watts; g.text(0, 34, b); g.set_font("helvB10"); g.text(_w(b, "helvB18") + 2, 34, "W")
+        g.set_font("f5x7")
+        if S.volts_in: a = "in %.2fV" % S.volts_in; g.text(128 - g.width(a), 20, a)
+    elif S.volts_core is not None:
+        b = "%.2f" % S.volts_core; g.text(0, 34, b); g.set_font("helvB10"); g.text(_w(b, "helvB18") + 2, 34, "V")
+        g.set_font("f5x7"); g.text(128 - g.width("CPU core"), 20, "CPU core")
+    else:
+        g.set_font("f6x10"); g.text(0, 30, "vcgencmd not found")
+    g.set_font("f5x7")
+    if S.volts_core is not None and S.watts is not None:
+        a = "core %.2fV" % S.volts_core; g.text(128 - g.width(a), 30, a)
+    elif S.volts_sdram is not None:
+        a = "RAM %.2fV" % S.volts_sdram; g.text(128 - g.width(a), 30, a)
+    t = S.throttled
+    if t is None:
+        msg, sub = "", ""
+    elif t & 0x1:
+        msg, sub = "LOW VOLTAGE NOW!", "use a better power supply"
+    elif t & 0x6:
+        msg, sub = "SLOWED DOWN NOW", "too hot" if t & 0x8 else "power or heat"
+    elif t & 0x8:
+        msg, sub = "SOFT TEMP LIMIT", "it's warm - cool it down"
+    elif t & 0x10000:
+        msg, sub = "Power OK now", "voltage was low since boot"
+    elif t & 0xE0000:
+        msg, sub = "OK now", "was slowed down since boot"
+    else:
+        msg, sub = "Power OK", "never low, never slowed"
+    if t is not None and t & 0xF:                     # something wrong right now: say it in reverse
+        g.box(0, 39, 128, 11); g.color = 0
+        g.set_font("f6x10"); g.centre(48, msg); g.color = 1
+        if t & 0x1 and (ms() // 500) % 2: g.frame(0, 39, 128, 11)
+        g.moving = True
+    else:
+        g.set_font("f6x10"); g.centre(48, msg)
+    g.set_font("f5x7"); g.centre(60, sub)
+
+
+def draw_cores():
+    n = len(S.cores) or 1
+    header("CPU %d%%   LOAD %.2f" % (S.cpu_pct, S.load[0]))
+    rows = S.cores[:4]
+    h = 8 if len(rows) <= 4 else 6
+    for i, c in enumerate(rows):                      # one bar for each core
+        y = 13 + i * 9
+        g.set_font("f5x7"); g.text(0, y + 7, "C%d" % i)
+        g.frame(14, y, 90, 8); g.box(15, y + 1, int(88 * min(100, c) / 100), 6)
+        a = "%d%%" % c; g.text(128 - g.width(a), y + 7, a)
+    used = S.ram_total - S.ram_free                   # the bottom strip: RAM and swap
+    g.set_font("f4x6")
+    g.text(0, 55, "RAM"); g.frame(16, 50, 56, 6)
+    if S.ram_total: g.box(17, 51, int(54 * used / S.ram_total), 4)
+    a = "%s/%s" % (short(used), short(S.ram_total)); g.text(128 - g.width(a), 55, a)
+    g.text(0, 63, "SWAP"); g.frame(16, 58, 56, 6)
+    su = S.swap_total - S.swap_free
+    if S.swap_total: g.box(17, 59, int(54 * su / S.swap_total), 4)
+    a = ("%s/%s" % (short(su), short(S.swap_total))) if S.swap_total else "off"
+    g.text(128 - g.width(a), 63, a)
+
+
+def draw_net(spike=False):
+    header(("NETWORK - BUSY" if spike else "NETWORK") + ("  " + S.net_if if S.net_if else ""))
+    rx, tx = S.rx_hist[-60:], S.tx_hist[-60:]
+    top = max([1024] + rx + tx)
+    Y0, Y1 = 13, 46
+    for i, v in enumerate(rx):                        # down: filled; up: a line on top
+        x = 128 - (len(rx) - i) * 2
+        hh = int((Y1 - Y0) * v / top)
+        if hh: g.box(x, Y1 - hh + 1, 2, hh)
+    pts = [(128 - (len(tx) - i) * 2, Y1 - int((Y1 - Y0) * v / top)) for i, v in enumerate(tx)]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        g.color = 0; g.line(x0, y0 - 1, x1, y1 - 1); g.color = 1
+        g.line(x0, y0, x1, y1)
+    g.set_font("f4x6"); a = short(top) + "/s"
+    g.color = 0; g.box(0, Y0, g.width(a) + 1, 6); g.color = 1; g.text(0, Y0 + 5, a)
+    g.hline(0, Y1 + 1, 128)
+    g.set_font("f6x10")                               # the bottom strip: now, and since boot
+    arrow(0, 56, False); g.text(9, 57, short(S.rx) + "/s")
+    arrow(66, 56, True); g.text(75, 57, short(S.tx) + "/s")
+    g.set_font("f4x6"); g.centre(63, "since boot  down %s   up %s" % (short(S.rx_total), short(S.tx_total)))
+    g.moving = spike
+
+
+def draw_top(kind):
+    if kind == "cpu":
+        header("TOP CPU")
+        rows = [(n, "%d%%" % round(v)) for n, v in S.top_cpu]
+        foot = "CPU %d%%  -  %d processes" % (S.cpu_pct, S.procs)
+        if not rows: rows = [("all quiet", "")]
+    else:
+        header("TOP RAM")
+        rows = [(n, short(v)) for n, v in S.top_ram]
+        foot = "%s used of %s" % (short(S.ram_total - S.ram_free), short(S.ram_total))
+    g.set_font("f6x10")
+    for i, (name, val) in enumerate(rows[:3]):
+        y = 22 + i * 11
+        g.text(0, y, "%d" % (i + 1)); g.vline(8, y - 8, 9)
+        vw = g.width(val); g.text(128 - vw, y, val)
+        g.fit(12, y, name, 128 - vw - 4)
+    g.set_font("f5x7"); g.centre(60, foot)
+
+
+# ====================================================================== the carousel
+P_STATUS, P_WATCH, P_NOW, P_EARTH, P_NEWS, P_AFFIRM, P_CLOCK, P_WEATHER, P_WXGRAPH, P_WORLD, P_COLOR, P_TEMP, P_MSG, P_SW, \
+    P_SPEED, P_POWER, P_CORES, P_NET, P_TOPCPU, P_TOPRAM = range(20)
+P_COUNT = 20
+PAGE_NAMES = ["status", "watch", "now_playing", "earth", "news", "affirmation", "clock", "weather", "temp_graph",
+              "world_time", "color", "cpu_temp", "messages", "stopwatch",
+              "cpu_speed", "power", "cores", "network", "top_cpu", "top_ram"]
+# the order they turn in: the Pi's own pages mixed in with the TidyOS / Shelf ones
+ORDER = [P_STATUS, P_WATCH, P_CORES, P_TOPCPU, P_NOW, P_SPEED, P_EARTH, P_NEWS, P_POWER, P_TOPRAM, P_AFFIRM,
+         P_CLOCK, P_NET, P_WEATHER, P_WXGRAPH, P_WORLD, P_COLOR, P_TEMP, P_MSG, P_SW]
+SKIP = {x.strip().lower() for x in CFG["pages"]["skip"].replace(";", ",").split(",") if x.strip()}
+
+
+class Carousel:
+    def __init__(self):
+        self.page = P_STATUS; self.page_at = ms(); self.page_len = 10000
+        self.held = False; self.note_at = 0
+        self.sw_run = False; self.sw_start = 0; self.sw_acc = 0
+        self.button = None
+        self.spike = False                            # showing the network because of a burst of traffic
+
+    def sw_ms(self):
+        return self.sw_acc + (ms() - self.sw_start if self.sw_run else 0)
+
+    def ready(self, p):
+        if p == P_NOW: return bool(S.song)
+        if p in (P_WATCH, P_CLOCK, P_AFFIRM, P_COLOR, P_EARTH, P_WORLD): return clock_ok()
+        if p == P_WEATHER: return S.wx is not None
+        if p == P_WXGRAPH: return len(S.temps) > 1 and clock_ok()
+        if p == P_NEWS: return len(S.news) > 0
+        if p == P_MSG: return S.unread > 0
+        if p == P_SW: return bool(self.button) or self.sw_ms() > 0
+        if p == P_SPEED: return S.cpu_mhz > 0
+        if p == P_POWER: return S.volts_core is not None or S.watts is not None
+        if p == P_CORES: return bool(S.cores)
+        if p == P_NET: return len(S.rx_hist) > 2
+        if p == P_TOPCPU: return S.procs > 0
+        if p == P_TOPRAM: return bool(S.top_ram)
+        return True
+
+    def length(self, p):
+        if p == P_STATUS: return 10000
+        if p in (P_WATCH, P_EARTH, P_WXGRAPH, P_NET): return 9000
+        if p == P_NEWS: return news_duration()
+        if p == P_NOW: return 10000
+        if p == P_AFFIRM: g.set_font("helvB12"); return max(7000, pass_ms(g.width(plain(todays_affirmation()))))
+        if p == P_COLOR: g.set_font("f6x10"); return max(7000, pass_ms(g.width(COLOR_MEANINGS[todays_color()])))
+        return 6000
+
+    def go(self, p):
+        self.page = p; self.page_at = ms(); self.page_len = self.length(p)
+
+    def next(self):
+        i = ORDER.index(self.page) if self.page in ORDER else -1
+        for _ in range(len(ORDER)):
+            i = (i + 1) % len(ORDER)
+            if PAGE_NAMES[ORDER[i]] not in SKIP and self.ready(ORDER[i]): break
+        self.go(ORDER[i])
+
+    def draw(self):
+        el = ms() - self.page_at
+        g.clear(); g.color = 1; g.moving = False
+        p = self.page
+        try:
+            {P_STATUS: lambda: draw_status(self), P_WATCH: draw_watch, P_NOW: lambda: draw_now(el), P_EARTH: draw_earth,
+             P_NEWS: lambda: draw_news(el), P_AFFIRM: lambda: draw_affirm(el), P_CLOCK: draw_clock, P_WEATHER: draw_weather,
+             P_WXGRAPH: draw_wxgraph, P_WORLD: draw_world, P_COLOR: lambda: draw_color(el), P_TEMP: draw_temp,
+             P_MSG: draw_msg, P_SW: lambda: draw_stopwatch(self), P_SPEED: draw_speed, P_POWER: draw_power,
+             P_CORES: draw_cores, P_NET: lambda: draw_net(self.spike), P_TOPCPU: lambda: draw_top("cpu"),
+             P_TOPRAM: lambda: draw_top("ram")}[p]()
+        except Exception as e:                        # a page that can't draw yet: skip it
+            print("[tidy-oled] page %d: %s" % (p, e), file=sys.stderr)
+            g.clear(); self.next(); return
+        if self.held or (self.note_at and ms() - self.note_at < 1500):   # "HOLD" in the corner while held
+            g.set_font("f5x7"); t = "HOLD" if self.held else "TURNING"; w = g.width(t) + 4
+            g.color = 1; g.box(128 - w, 0, w, 9); g.color = 0; g.text(128 - w + 2, 7, t); g.color = 1
+            if not self.held: g.moving = True
+
+
+# ====================================================================== the screen over I2C
+class Screen:
+    def __init__(self):
+        from smbus2 import SMBus, i2c_msg
+        self.msg = i2c_msg
+        self.bus = SMBus(int(CFG["screen"]["bus"]))
+        self.addr = int(CFG["screen"]["address"], 0)
+        self.sh1106 = CFG["screen"]["driver"].lower() == "sh1106"
+        flip = CFG["screen"].getboolean("flip")
+        # turned the same way as TidyOS and The Shelf (the two-colour module's yellow strip at the bottom, pins on
+        # top); flip = yes turns the picture around
+        seg, com = (0xA1, 0xC8) if flip else (0xA0, 0xC0)
+        contrast = max(0, min(255, int(CFG["screen"]["contrast"])))
+        self.cmds([0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0x8D, 0x14, 0x20, 0x02 if self.sh1106 else 0x00, seg, com,
+                   0xDA, 0x12, 0x81, contrast, 0xD9, 0xF1, 0xDB, 0x40, 0xA4, 0xA6, 0x2E, 0xAF])
+        self.big = True
+
+    def cmds(self, lst):
+        self.bus.i2c_rdwr(self.msg.write(self.addr, [0x00] + list(lst)))
+
+    def _data(self, chunk):
+        self.bus.i2c_rdwr(self.msg.write(self.addr, b"\x40" + bytes(chunk)))
+
+    def show(self, buf):
+        if self.sh1106:                               # page by page, the panel starts 2 columns in
+            for p in range(8):
+                self.cmds([0xB0 + p, 0x02, 0x10]); self._data(buf[p * 128:(p + 1) * 128])
+            return
+        self.cmds([0x21, 0, 127, 0x22, 0, 7])
+        if self.big:
+            try:
+                self._data(buf); return
+            except OSError:
+                self.big = False                      # an adapter that wants small writes
+        for i in range(0, 1024, 32):
+            self._data(buf[i:i + 32])
+
+    def power(self, on):
+        self.cmds([0xAF if on else 0xAE])
+
+
+def splash(scr, msg):
+    g.clear(); g.set_font("helvB12"); g.centre(24, "Tidy OLED")
+    g.set_font("f5x7"); g.centre(40, msg)
+    scr.show(g.to_ssd1306())
+
+
+def main():
+    scr = Screen()
+    splash(scr, "starting on " + model_name().title().replace("Pi", "Pi"))
+    threading.Thread(target=sys_loop, daemon=True).start()
+    threading.Thread(target=net_loop, daemon=True).start()
+    ctl = Carousel()
+
+    btn = None
+    pin = CFG["screen"]["button_gpio"].strip()
+    if pin and pin.lower() not in ("none", "off", "no"):
+        try:
+            from gpiozero import Button
+            btn = Button(int(pin), pull_up=True, bounce_time=None)
+        except Exception as e:
+            print("[tidy-oled] no button on GPIO %s (%s)" % (pin, e), file=sys.stderr)
+    ev = {"next": False, "hold": False}
+    signal.signal(signal.SIGUSR1, lambda *a: ev.__setitem__("next", True))
+    signal.signal(signal.SIGUSR2, lambda *a: ev.__setitem__("hold", True))
+    signal.signal(signal.SIGTERM, lambda *a: (scr.power(False), os._exit(0)))
+
+    sleep_ms = int(float(CFG["screen"]["sleep_minutes"] or 0) * 60000)
+    was_down = swallow = False; down_at = tap_at = 0
+    last_frame = last_sec = 0; wake_at = ms(); asleep = False; last_unread = 0
+    spike_b = float(CFG["network"]["spike_kb"] or 0) * 1024; spike_last = spike_quiet = 0
+    time.sleep(1.2)
+    ctl.go(P_STATUS)
+    while True:
+        t = ms()
+        down = bool(btn and btn.is_pressed)
+        if btn and not ctl.button:
+            ctl.button = True
+        if down and not was_down:
+            down_at = t; wake_at = t
+            if asleep:
+                scr.power(True); asleep = False; swallow = True; last_frame = 0
+        if not down and was_down:
+            held = t - down_at
+            if swallow: swallow = False
+            elif held >= 3000:
+                if ctl.page == P_SW: ctl.sw_run = False; ctl.sw_acc = 0
+            elif held >= 1000:
+                if ctl.page == P_SW:
+                    if ctl.sw_run: ctl.sw_acc += t - ctl.sw_start; ctl.sw_run = False
+                    else: ctl.sw_start = t; ctl.sw_run = True
+            elif tap_at and t - tap_at < 450: tap_at = 0; ev["next"] = True    # two taps: next page
+            else: tap_at = t
+        if tap_at and not down and t - tap_at >= 450: tap_at = 0; ev["hold"] = True   # one tap: hold / let go
+        was_down = down
+
+        # the screen sleeps after a while without a press (not while music plays; a new message wakes it)
+        if S.unread > last_unread or S.song or ctl.spike: wake_at = t
+        last_unread = S.unread
+        if ev["next"] or ev["hold"]:
+            wake_at = t
+            if asleep: scr.power(True); asleep = False; last_frame = 0
+        if sleep_ms and not asleep and t - wake_at > sleep_ms:
+            scr.power(False); asleep = True
+        if sleep_ms and asleep and t - wake_at < sleep_ms:
+            scr.power(True); asleep = False
+        if asleep:
+            time.sleep(0.04); continue
+
+        redraw = False
+        if ev["next"]:
+            ev["next"] = False
+            if ctl.spike: ctl.spike = False; spike_quiet = t + 60000   # moved on by hand: no jumping back for a minute
+            ctl.next(); redraw = True
+        if ev["hold"]:
+            ev["hold"] = False; ctl.held = not ctl.held; ctl.note_at = ms() | 1
+            if not ctl.held: ctl.page_at = ms()
+            redraw = True
+        # a burst of network traffic: jump to the network page while it lasts, then carry on 5 s after it calms
+        busy = spike_b > 0 and max(S.rx, S.tx) >= spike_b
+        if busy and not ctl.spike and not ctl.held and t >= spike_quiet and "network" not in SKIP:
+            ctl.spike = True; ctl.go(P_NET); redraw = True
+        if ctl.spike:
+            if ctl.page != P_NET: ctl.spike = False
+            elif busy: spike_last = t; ctl.page_at = t
+            elif t - spike_last > 5000: ctl.spike = False; ctl.next(); redraw = True
+        if not ctl.held and t - ctl.page_at >= ctl.page_len: ctl.next(); redraw = True
+        if not ctl.ready(ctl.page) and ctl.page != P_STATUS: ctl.next(); redraw = True
+        if redraw or (g.moving and t - last_frame >= 50) or t - last_sec >= 1000:
+            last_frame = t
+            if t - last_sec >= 1000: last_sec = t
+            ctl.draw()
+            try:
+                scr.show(g.to_ssd1306())
+            except OSError as e:
+                print("[tidy-oled] screen:", e, file=sys.stderr); time.sleep(1)
+        time.sleep(0.01 if g.moving else 0.04)
+
+
+# ====================================================================== pictures of every page (for checking, no screen needed)
+def preview(folder):
+    from PIL import Image
+    os.makedirs(folder, exist_ok=True)
+    S.model = "PI 400"; S.host = "pi400"; S.ip = "192.168.1.42"; S.rssi = -54; S.st_total = 64 * 2**30; S.st_used = 21 * 2**30
+    S.ram_free = int(2.9 * 2**30); S.cpu_pct = 7; S.cpu_mhz = 1800; S.temp_c = 46.7; S.unread = 3
+    S.song = "Fleetwood Mac - Dreams (2004 Remaster).mp3"
+    S.wx = {"temp": 34, "code": 3, "hi": 38, "lo": 27, "lat": 42.33, "lon": -83.05, "city": "Detroit"}
+    S.temps = [40, 38, 36, 35, 37, 41, 43, 39, 36, 33, 31, 30, 32, 36, 38, 35, 31, 29, 27, 26, 28, 33, 36, 34, 31, 29, 28, 27, 30, 35, 37, 36, 34]
+    S.city_t = [21, 58, 46]
+    S.news = ["Snow moves across the Great Lakes ahead of the holiday weekend", "Short one"]
+    S.stock_mhz = 1800; S.max_mhz = 2000; S.governor = "ondemand"; S.volts_core = 0.8600; S.volts_sdram = 1.1000; S.throttled = 0x50000
+    S.cores = [12, 48, 5, 91]; S.load = (0.84, 0.61, 0.40); S.ram_total = 4 * 2**30; S.swap_total = 512 * 2**20; S.swap_free = 470 * 2**20
+    S.net_if = "wlan0"; S.rx_total = int(2.3 * 2**30); S.tx_total = 310 * 2**20
+    S.rx_hist = [int(20000 + 15000 * math.sin(i / 4)) for i in range(45)] + [2400000, 3100000, 2900000, 3300000, 3000000, 2800000, 900000, 120000, 40000, 30000, 25000, 22000, 20000, 21000, 19000]
+    S.tx_hist = [int(8000 + 6000 * math.cos(i / 5)) for i in range(45)] + [300000, 420000, 380000, 400000, 350000, 210000, 90000, 20000, 9000, 8000, 7000, 7000, 6000, 7000, 6000]
+    S.rx, S.tx = S.rx_hist[-1], S.tx_hist[-1]
+    S.top_cpu = [("chromium", 41.3), ("server.js", 12.0), ("Xwayland", 6.4)]; S.top_ram = [("chromium", 912 * 2**20), ("node", 210 * 2**20), ("wayfire", 96 * 2**20)]
+    S.procs = 187
+    ctl = Carousel(); ctl.button = True; ctl.sw_acc = 83400
+
+    def save(name):
+        img = Image.new("RGB", (W, H), (0, 0, 0)); pxl = img.load()
+        for y in range(H):
+            for x in range(W):
+                if g.buf[y * W + x]:
+                    pxl[x, y] = (255, 214, 64) if y >= 48 else (120, 200, 255)   # the two-colour module's look
+        img.resize((W * 4, H * 4), Image.NEAREST).save(os.path.join(folder, name + ".png"))
+
+    for i, p in enumerate(ORDER):
+        ctl.go(p); ctl.page_at = ms() - 200
+        ctl.draw(); save("%02d_%s" % (i + 1, PAGE_NAMES[p]))
+    S.throttled = 0x50005; ctl.go(P_POWER); ctl.draw(); save("%02d_power_low_voltage" % (len(ORDER) + 1))
+    S.rx_hist = S.rx_hist[:51]; S.rx = S.rx_hist[-1]; S.tx_hist = S.tx_hist[:51]; S.tx = S.tx_hist[-1]
+    ctl.spike = True; ctl.go(P_NET); ctl.draw(); save("%02d_network_busy" % (len(ORDER) + 2))
+    print("saved", len(ORDER) + 2, "pages to", folder)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 2 and sys.argv[1] == "--preview":
+        preview(sys.argv[2])
+    else:
+        main()

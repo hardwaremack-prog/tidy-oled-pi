@@ -1,0 +1,69 @@
+# Tidy OLED for Raspberry Pi
+
+The little 128×64 OLED that TidyOS and The Shelf use on the ESP32 boards, now on a Raspberry Pi 400. It's drawn the same way, with the boards' own fonts and layouts, pixel for pixel. It works on any Pi with the 40-pin header (Pi 400, 500, 5, 4).
+
+![All the pages](docs/pages.png)
+
+**The pages** turn every 5–10 seconds, and a page is skipped until it has something to show.
+
+*The same pages as TidyOS and The Shelf:* status · watch face · now playing with bouncing bars · the sunlit earth · news, one headline at a time · today's affirmation · big clock · weather · the last 4 days of temperatures · world times · color of the day · CPU temperature · new messages (from The Shelf, if it runs on this Pi) · stopwatch
+
+*The Pi's own pages:*
+- **CPU speed**: the speed right now against the speed this model runs at out of the box, with a mark at stock on the bar. It shows `OC 2000` if you've overclocked, plus the governor.
+- **Power & voltage**: CPU core and RAM voltage. On a Pi 5 or 500 it also shows the whole board's watts and the 5V input. It warns in big reversed letters when the voltage is low *right now* or the Pi is being slowed down, and it remembers if it happened since boot.
+- **Cores**: a load bar for each core, the load average, and RAM and swap bars.
+- **Network**: the last 60 seconds of download (filled) and upload (line), the speed now, and the totals since boot. **When there's a burst of traffic (over 500 KB/s by default), the screen jumps to this page by itself**, stays while it lasts, and carries on 5 seconds after it calms down.
+- **Top CPU / Top RAM**: the 3 busiest programs, like `top`. Programs with many processes (like Chromium) are added together, and Python or Node programs show their script's name.
+
+## Wiring (the header on the back of the Pi 400)
+
+| Screen | Pi pin | What it is |
+|---|---|---|
+| VCC | **1** | 3.3V (*not* 5V, because the screen's pull-ups would put 5V on the Pi's data pins) |
+| SDA | **3** | GPIO2 / SDA |
+| SCL | **5** | GPIO3 / SCL |
+| GND | **6** | Ground |
+| *button (optional)* | **11** and **9** | GPIO17 and Ground |
+
+```
+  Pi 400 header, pins 1-12 (run `pinout` on the Pi to see which end is pin 1)
+     odd row:   [1 3.3V] [3 SDA] [5 SCL] [7] [9 GND] [11 GPIO17]
+     even row:  [2 5V  ] [4 5V ] [6 GND] [8] [10   ] [12      ]
+```
+
+**In-line, easy soldering:** cut 4 female-to-female jumpers in half, solder the cut ends to the screen's pads, put heat-shrink on each joint and over the bundle, and push the female ends onto the header. For a cleaner plug, solder them to a 2×20 female header so it can only go on one way. To add the button, run two more wires from pins 9 and 11 to any small push button.
+
+## Install
+
+```
+unzip tidy-oled-pi.zip && cd tidy-oled-pi
+sudo ./install.sh
+sudo reboot          # only the first time (it turns on I2C at 400 kHz)
+```
+
+It starts by itself at every boot. To check that the screen is seen, run `i2cdetect -y 1`; it should show `3c`.
+
+## The button (does what BOOT does on the boards)
+
+- **tap once**: hold this page (HOLD shows in the corner), tap again to let the pages turn
+- **tap twice**: next page
+- **stopwatch page**: hold 1 s to start or stop, hold 3 s to reset
+
+No button? `sudo systemctl kill -s USR1 tidy-oled` goes to the next page, and `-s USR2` holds or lets go.
+
+## Settings: `/etc/tidy-oled.ini`
+
+Screen address (0x3C / 0x3D), pages to leave out (`skip = news, world_time`), how busy the network must be to jump to its page, `driver = sh1106` for the 1.3" screens, `flip = yes` if it's upside down, brightness, sleep after X minutes, the button's pin, your own latitude/longitude for weather, and The Shelf's address. After a change, run `sudo systemctl restart tidy-oled`.
+
+## Where things come from
+
+Weather and the 4-day graph come from Open-Meteo, and your place is found from your internet address (ipwho.is, then ipapi.co, then ip-api.com) unless you set it. The news comes from NPR, then BBC. The song playing comes from any player `playerctl` can see (VLC, browsers, Spotify). Messages come from The Shelf's `/api/messaging/conversations`. None of these need keys.
+
+## Check the pages without a screen
+
+```
+python3 tidy_oled.py --preview pictures
+```
+This saves a picture of every page into `pictures/` (it needs Pillow), using made-up numbers.
+
+Remove: `sudo ./uninstall.sh`
