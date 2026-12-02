@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.9.4"
+VERSION = "2.9.5"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -2167,7 +2167,9 @@ def main():
         last_unread = S.unread
         if any(EV[k] for k in ("next", "prev", "hold", "sw", "swreset")) or EV["goto"] is not None:
             wake_at = t
-            if asleep: power(True); asleep = False; off_by_hand = False; last_frame = 0
+            if asleep:                                # F8 / F9 (or the remote's buttons) on a dark screen: just wake it
+                power(True); asleep = False; off_by_hand = False; last_frame = 0
+                EV["next"] = EV["prev"] = EV["hold"] = False
         if TOUCH["t"] != touch_seen:                  # something pressed on the remote or the keyboard
             touch_seen = TOUCH["t"]; wake_at = max(wake_at, touch_seen)
             if asleep and not off_by_hand: power(True); asleep = False; last_frame = 0
