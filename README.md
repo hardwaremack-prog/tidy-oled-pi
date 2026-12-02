@@ -1,12 +1,29 @@
 # Tidy OLED for Raspberry Pi
 
-The little 128×64 OLED that TidyOS and The Shelf use on the ESP32 boards, now on a Raspberry Pi 400. It's drawn the same way, with the boards' own fonts and layouts, pixel for pixel. It works on any Pi with the 40-pin header (Pi 400, 500, 5, 4).
+**A tiny two-color screen on the back of your Raspberry Pi that turns it into a little command center.** It shows the weather, the news, the time around the world and how your Pi is doing. It also runs a real terminal, 12 games, a music player and an offline AI chat, and a remote on the desktop mirrors it all. It's the same 128×64 OLED that TidyOS and The Shelf use on the ESP32 boards, drawn pixel for pixel with their fonts and layouts, and it wires straight onto the 40-pin header (Pi 400, 500, 5, 4) with 4 wires.
 
 <p align="center">
   <img src="docs/photo-pi400.jpg" alt="Tidy OLED wired to the back of a Raspberry Pi 400" width="62%">
   <img src="docs/photo-closeup.jpg" alt="Close-up of the OLED showing the CPU page" width="34%">
 </p>
-<p align="center"><i>The real thing: the OLED soldered inline to the Pi 400's back header, showing the CPU page (on hold).</i></p>
+<p align="center"><i>The real thing: the OLED soldered inline to the Pi 400's back header, showing the CPU page.</i></p>
+
+![Weather, news, the sunlit earth, network bursts, the terminal, Missile Command, AI chat and the system monitor](docs/hero.png)
+
+<p align="center"><i>Weather · news · the sunlit earth · network bursts · a real terminal · Missile Command · offline AI chat · system monitor</i></p>
+
+## What it does
+
+- **Keeps you in the know.** Pages turn on their own: [weather and the last 4 days of temperatures](#the-pages), news headlines, a big clock, world times, the sunlit earth, today's affirmation and new messages from The Shelf.
+- **Watches your Pi.** It shows CPU speed against stock, power and 5V warnings, each core's load, the busiest programs, and the network. When a download or upload spikes, it jumps to the network page on its own.
+- **Gives you [a real terminal](#terminal-on-the-screen) on the little screen.** Press **Ctrl+Alt+O** for a bash shell, then `top`, `nano`, whatever you like. **Esc** leaves.
+- **Has [12 games](#games).** Snake, Blocks, Bricks, Missile Command, Minesweeper, 2048, Paradrop, Deep Drill, StuntCopter, Checkers, Chess and a Doodle pad. Play them with the Pi's keyboard and mouse, and each keeps its high score. **Ctrl+Alt+G**.
+- **Plays [music while you play](#music-while-you-play-midi).** MIDI, MP3 and Opus play one after another. It can shrink MP3s to Opus at about 1/8 the size, keeping the tags and album art. Play / pause and next work from **F6 / F7** and from your **Bluetooth speaker's buttons**.
+- **Runs [an AI chat](#apps-menu-ctrlalta) offline.** It uses the small AI that runs on the Pi itself, the same one as the RPi Task Manager, and nothing you type leaves the Pi. When you need the memory, switch it off with one key.
+- **Puts [handy tools](#apps-menu-ctrlalta) a key away.** **Ctrl+Alt+A** opens the System monitor (with a face that sweats when it's hot), a keyboard stopwatch, Bluetooth pairing (**F4**), screen off, Check for updates and Reboot.
+- **Shows [boot and shutdown](#boot-and-shutdown-on-the-screen) on the screen.** You can watch every service start and stop, and it says *Safe to switch off* at the end.
+- **Has [a remote](#tidy-oled-remote-the-desktop-icon) on the desktop.** It shows a live mirror of the screen, buttons for everything, a music box with album art, the games pad and the settings.
+- **Is kind to the screen.** It dims when idle, uses a night mode, and moves the picture a pixel now and then so nothing burns in.
 
 ## Easy install
 
@@ -18,24 +35,8 @@ curl -sSL https://raw.githubusercontent.com/hardwaremack-prog/tidy-oled-pi/main/
 
 It downloads Tidy OLED, installs everything it needs, and starts it. The same line updates it later, or use **Check for updates** in the Tidy OLED Remote. The first time, reboot once afterwards (`sudo reboot`) so the screen's connection is switched on.
 
-![All the pages](docs/pages.png)
-
-**The pages** turn every 5–10 seconds, and a page is skipped until it has something to show.
-
-*The same pages as TidyOS and The Shelf:* status · watch face · now playing with bouncing bars · the sunlit earth · news, one headline at a time · today's affirmation · big clock · weather · the last 4 days of temperatures · world times · color of the day · CPU temperature · new messages (from The Shelf, if it runs on this Pi) · stopwatch
-
-*The Pi's own pages:*
-- **CPU speed**: the speed right now against the speed this model runs at out of the box, with a mark at stock on the bar. It shows `OC 2000` if you've overclocked, plus the governor.
-- **Power & voltage**: how many watts the Pi is using, and whether its 5V supply is OK. It warns in big reversed letters when the voltage is low *right now* or the Pi is being slowed down, and it remembers if it happened since boot.
-  - **Pi 5 / 500:** the whole board's watts and the 5V input, measured by the Pi itself.
-  - **Pi 400 / 4:** these can't measure their own power, so it shows an **estimate** (marked ~ and "estimated"), worked out from how busy and fast the CPU is: about 2.7 W idle to about 6 W flat out on a Pi 400. Their only 5V reading is an alarm that trips below 4.63V, so it says **5V supply OK** or **5V LOW NOW!**.
-  - **Real measurements on a Pi 400:** add an **INA219** or **INA226** power sensor board (a few dollars) in the 5V line. Connect its VCC, GND, SDA and SCL to the same 4 pins as the screen (they share them), and the power going to the Pi through its VIN+ and VIN- terminals. Tidy OLED finds it by itself and shows the real volts, amps and watts. If your board's current-sense resistor isn't 0.1 ohm (marked R100), set `shunt_ohms` under `[power]` in the settings.
-- **Cores**: a load bar for each core, the load average, and RAM and swap bars.
-- **Network**: the last 60 seconds of download (filled) and upload (line), the speed now, and the totals since boot. **When there's a burst of traffic (over 500 KB/s by default), the screen jumps to this page by itself**, stays while it lasts, and carries on 5 seconds after it calms down.
-- **Top CPU / Top RAM**: the 3 busiest programs, like `top`. Programs with many processes (like Chromium) are added together, and Python or Node programs show their script's name.
-
-
 **The Tidy OLED folder on the desktop** has everything in one place: *Music (MP3 and Opus)*, *MIDI songs*, *Doodles (in Pictures)*, *Saved settings and high scores*, the *Settings file (tidy-oled.ini)* (editing it needs `sudo`), the *Program files*, plus the Remote and Apps icons and a link to this help page. They're shortcuts, so deleting the folder doesn't delete your music or drawings.
+
 ## Wiring (the header on the back of the Pi 400)
 
 ![Wiring](docs/wiring.svg)
@@ -58,17 +59,23 @@ Go by the labels printed on your screen, not the order in the drawing: some scre
 
 **In-line, easy soldering:** cut 4 female-to-female jumpers in half, solder the cut ends to the screen's pads, put heat-shrink on each joint and over the bundle, and push the female ends onto the header. For a cleaner plug, solder them to a 2×20 female header so it can only go on one way. To add the button, run two more wires from pins 9 and 11 to any small push button.
 
-## Install by hand
+## The pages
 
-The one-line install at the top does all of this. To do it yourself:
+![All the pages](docs/pages.png)
 
-```
-git clone https://github.com/hardwaremack-prog/tidy-oled-pi
-cd tidy-oled-pi && sudo ./install.sh
-sudo reboot          # only the first time (it turns on I2C at 400 kHz)
-```
+**The pages** turn every 5–10 seconds, and a page is skipped until it has something to show.
 
-It starts by itself at every boot. To check that the screen is seen, run `i2cdetect -y 1`; it should show `3c`.
+*The same pages as TidyOS and The Shelf:* status · watch face · now playing with bouncing bars · the sunlit earth · news, one headline at a time · today's affirmation · big clock · weather · the last 4 days of temperatures · world times · color of the day · CPU temperature · new messages (from The Shelf, if it runs on this Pi) · stopwatch
+
+*The Pi's own pages:*
+- **CPU speed**: the speed right now against the speed this model runs at out of the box, with a mark at stock on the bar. It shows `OC 2000` if you've overclocked, plus the governor.
+- **Power & voltage**: how many watts the Pi is using, and whether its 5V supply is OK. It warns in big reversed letters when the voltage is low *right now* or the Pi is being slowed down, and it remembers if it happened since boot.
+  - **Pi 5 / 500:** the whole board's watts and the 5V input, measured by the Pi itself.
+  - **Pi 400 / 4:** these can't measure their own power, so it shows an **estimate** (marked ~ and "estimated"), worked out from how busy and fast the CPU is: about 2.7 W idle to about 6 W flat out on a Pi 400. Their only 5V reading is an alarm that trips below 4.63V, so it says **5V supply OK** or **5V LOW NOW!**.
+  - **Real measurements on a Pi 400:** add an **INA219** or **INA226** power sensor board (a few dollars) in the 5V line. Connect its VCC, GND, SDA and SCL to the same 4 pins as the screen (they share them), and the power going to the Pi through its VIN+ and VIN- terminals. Tidy OLED finds it by itself and shows the real volts, amps and watts. If your board's current-sense resistor isn't 0.1 ohm (marked R100), set `shunt_ohms` under `[power]` in the settings.
+- **Cores**: a load bar for each core, the load average, and RAM and swap bars.
+- **Network**: the last 60 seconds of download (filled) and upload (line), the speed now, and the totals since boot. **When there's a burst of traffic (over 500 KB/s by default), the screen jumps to this page by itself**, stays while it lasts, and carries on 5 seconds after it calms down.
+- **Top CPU / Top RAM**: the 3 busiest programs, like `top`. Programs with many processes (like Chromium) are added together, and Python or Node programs show their script's name.
 
 ## Apps menu (Ctrl+Alt+A)
 
@@ -94,37 +101,6 @@ It starts by itself at every boot. To check that the screen is seen, run `i2cdet
 - **Pictures:** your Doodle drawings, newest first. Open one to see it full screen, use left/right for the others, and press **E** (or Space) to open it in Doodle and keep drawing.
 
 W/S or the arrows pick, Space or Enter opens, and Esc goes back up a folder (Esc at the top closes the menu). The mouse works too: point and click, and right-click goes back. **Ctrl+Alt+G** still goes straight to the Games folder.
-
-## Pi keyboard shortcuts
-
-These work straight after installing, from any window: **F4** Bluetooth, **F8** hold / pause, **F9** next page, **Ctrl+Alt+G** games, **Ctrl+Alt+O** terminal, **Ctrl+Alt+M** music play / pause, **Ctrl+Alt+N** next song. On the Pi 400 and 500 keyboards the F keys are on the number row, so hold **Fn** (F4 = Fn+4). While nothing is open, Tidy OLED only watches for these keys and other typing goes through untouched. While a game, the terminal or Bluetooth is open, the keyboard goes to it until you close it. To turn all of them off, use the **Pi keyboard** switch in the remote.
-
-## Tidy OLED Remote (the desktop icon)
-
-The installer puts two icons on the desktop and in the menu (Accessories / System Tools): **Tidy OLED Remote**, and **Tidy OLED Apps**, which opens the apps menu on the little screen. Double-click it and a window opens that shows the screen **live, pixel for pixel** (like the screen on The Shelf's Home page), with:
-
-- **Previous / Hold this page / Next** (or the arrow keys and Space)
-- **Jump to a page**: pick any of the 20 pages from the list. Pages with nothing to show yet are greyed out.
-- **Turn screen off / on**
-- **Screen settings**: brightness, dim level, dim after, turn off after, night mode and hours, pixel shift
-- **Check for updates** at the bottom: shows what's new, and **Update now** downloads and installs the newest version from GitHub. Progress shows on the remote and on the OLED, and Tidy OLED restarts on the new version by itself. (The installer lets Tidy OLED run only its own updater as administrator, so this needs no password.)
-- **Stopwatch start / stop / reset** when you're on the stopwatch page, so you don't need a button for it
-- **Music while you play**: a **MIDI | MP3 | OPUS** switch; drop files in and they play one after another, and MP3s can be turned into Opus (see below)
-- **Games**, the **Terminal** and the **Pi keyboard** switch (see below)
-
-It works even before the screen is wired up. The remote shows "no screen found – mirror only", and the screen is picked up by itself once it's connected. To use the remote from your phone too, set `listen = 0.0.0.0` under `[remote]` in the settings, then open `http://<pi name>.local:8099`.
-
-![The remote](docs/remote.png)
-
-*The remote: the screen mirror, the MIDI / MP3 / OPUS music box with Convert to Opus, the games, and the now-playing bar with album art at the bottom.*
-
-## Boot and shutdown on the screen
-
-![Boot, ready, shutdown](docs/boot.png)
-
-Tidy OLED starts early in the boot, so the screen scrolls the **real boot log** live: kernel messages, then every service as it starts, with an inverse `OK` tag (or a blinking `!!` if one fails). A bar along the top shows seconds since power-on and how many startup jobs are left. When the boot finishes it shows **READY**, how long it took, how many services are running (and how many failed), and the IP address. Then the pages start.
-
-When you shut down or restart, it shows **SHUTTING DOWN** or **RESTARTING** over a log of each service stopping. Tidy OLED is one of the last things to stop, so you see almost all of it. The last picture says **Safe to switch off** or **Restarting...**. If the Pi keeps its 3.3V pin powered after it halts, that message stays up until you switch off.
 
 ## Terminal on the screen
 
@@ -221,6 +197,33 @@ The **play / pause, next and back buttons on a Bluetooth speaker or headphones**
 - **Bluetooth mouse + Bluetooth speaker:** the Pi 400 has one small radio for Bluetooth *and* Wi-Fi. A Bluetooth mouse sends its position many times a second, and the speaker's music has to squeeze in between, so moving the mouse makes it skip. Use a USB mouse (or a mouse with its own USB dongle), and if you can, use Ethernet instead of Wi-Fi: that frees up the radio for the speaker.
 - **Sound through HDMI or USB:** this is the Pi being busy. Tidy OLED already gives the music player first call on the CPU, and since 2.7.1 it no longer wakes up for every mouse move outside the games.
 
+## Tidy OLED Remote (the desktop icon)
+
+The installer puts two icons on the desktop and in the menu (Accessories / System Tools): **Tidy OLED Remote**, and **Tidy OLED Apps**, which opens the apps menu on the little screen. Double-click it and a window opens that shows the screen **live, pixel for pixel** (like the screen on The Shelf's Home page), with:
+
+- **Previous / Hold this page / Next** (or the arrow keys and Space)
+- **Jump to a page**: pick any of the 20 pages from the list. Pages with nothing to show yet are greyed out.
+- **Turn screen off / on**
+- **Screen settings**: brightness, dim level, dim after, turn off after, night mode and hours, pixel shift
+- **Check for updates** at the bottom: shows what's new, and **Update now** downloads and installs the newest version from GitHub. Progress shows on the remote and on the OLED, and Tidy OLED restarts on the new version by itself. (The installer lets Tidy OLED run only its own updater as administrator, so this needs no password.)
+- **Stopwatch start / stop / reset** when you're on the stopwatch page, so you don't need a button for it
+- **Music while you play**: a **MIDI | MP3 | OPUS** switch; drop files in and they play one after another, and MP3s can be turned into Opus (see below)
+- **Games**, the **Terminal** and the **Pi keyboard** switch (see below)
+
+It works even before the screen is wired up. The remote shows "no screen found – mirror only", and the screen is picked up by itself once it's connected. To use the remote from your phone too, set `listen = 0.0.0.0` under `[remote]` in the settings, then open `http://<pi name>.local:8099`.
+
+![The remote](docs/remote.png)
+
+*The remote: the screen mirror, the MIDI / MP3 / OPUS music box with Convert to Opus, the games, and the now-playing bar with album art at the bottom.*
+
+## Boot and shutdown on the screen
+
+![Boot, ready, shutdown](docs/boot.png)
+
+Tidy OLED starts early in the boot, so the screen scrolls the **real boot log** live: kernel messages, then every service as it starts, with an inverse `OK` tag (or a blinking `!!` if one fails). A bar along the top shows seconds since power-on and how many startup jobs are left. When the boot finishes it shows **READY**, how long it took, how many services are running (and how many failed), and the IP address. Then the pages start.
+
+When you shut down or restart, it shows **SHUTTING DOWN** or **RESTARTING** over a log of each service stopping. Tidy OLED is one of the last things to stop, so you see almost all of it. The last picture says **Safe to switch off** or **Restarting...**. If the Pi keeps its 3.3V pin powered after it halts, that message stays up until you switch off.
+
 ## Bluetooth on the screen (F4)
 
 Pair a Bluetooth mouse, keyboard, headphones or game controller with just the Pi 400's keyboard. No mouse is needed to click the desktop's Bluetooth icon.
@@ -230,6 +233,10 @@ Pair a Bluetooth mouse, keyboard, headphones or game controller with just the Pi
 - **Delete** forgets the device, **R** scans again, and **F4** or **Esc** closes it.
 - A Bluetooth keyboard that asks for a code shows it big on the screen; type it on the new keyboard, then Enter.
 - The remote's **Bluetooth** button shows the same list, with Pair / Connect / Disconnect / Forget buttons.
+
+## Pi keyboard shortcuts
+
+These work straight after installing, from any window: **F4** Bluetooth, **F8** hold / pause, **F9** next page, **Ctrl+Alt+G** games, **Ctrl+Alt+O** terminal, **Ctrl+Alt+M** music play / pause, **Ctrl+Alt+N** next song. On the Pi 400 and 500 keyboards the F keys are on the number row, so hold **Fn** (F4 = Fn+4). While nothing is open, Tidy OLED only watches for these keys and other typing goes through untouched. While a game, the terminal or Bluetooth is open, the keyboard goes to it until you close it. To turn all of them off, use the **Pi keyboard** switch in the remote.
 
 ## F8 and F9: buttons on the Pi 400's keyboard
 
@@ -264,6 +271,18 @@ OLEDs wear where pixels stay lit, so Tidy OLED looks after its screen. Everythin
 ## Settings: `/etc/tidy-oled.ini`
 
 Screen address (0x3C / 0x3D), pages to leave out (`skip = news, world_time`), how busy the network must be to jump to its page, `driver = sh1106` for the 1.3" screens, `flip = yes` if it's upside down, brightness, sleep after X minutes, the button's pin, your own latitude/longitude for weather, and The Shelf's address. After a change, run `sudo systemctl restart tidy-oled`.
+
+## Install by hand
+
+The one-line install at the top does all of this. To do it yourself:
+
+```
+git clone https://github.com/hardwaremack-prog/tidy-oled-pi
+cd tidy-oled-pi && sudo ./install.sh
+sudo reboot          # only the first time (it turns on I2C at 400 kHz)
+```
+
+It starts by itself at every boot. To check that the screen is seen, run `i2cdetect -y 1`; it should show `3c`.
 
 ## Where things come from
 
