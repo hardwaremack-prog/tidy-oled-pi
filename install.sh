@@ -105,6 +105,38 @@ sudo -u "$RUN_USER" XDG_RUNTIME_DIR=/run/user/$RUN_UID DBUS_SESSION_BUS_ADDRESS=
 sudo -u "$RUN_USER" XDG_RUNTIME_DIR=/run/user/$RUN_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$RUN_UID/bus \
   gio set "$DESK/tidy-oled-apps.desktop" metadata::trusted true 2>/dev/null || true
 
+echo "== Adding the Tidy OLED folder to the desktop (shortcuts to its music, drawings, settings...)"
+# where the settings say the music is (or the usual places)
+ini_get() { python3 - "$1" "$2" "$3" <<'PY' 2>/dev/null
+import configparser, sys
+c = configparser.ConfigParser(); c.read("/etc/tidy-oled.ini")
+print(c.get(sys.argv[1], sys.argv[2], fallback=sys.argv[3]).strip() or sys.argv[3])
+PY
+}
+home_path() { case "$1" in "~"*) echo "$RUN_HOME${1#\~}" ;; *) echo "$1" ;; esac; }
+MUSIC="$(home_path "$(ini_get mp3 folder '~/Music')")"
+MIDI="$(home_path "$(ini_get midi folder '~/Music/MIDI')")"
+PICS="$(sudo -u "$RUN_USER" xdg-user-dir PICTURES 2>/dev/null)"
+[ -n "$PICS" ] && [ "$PICS" != "$RUN_HOME" ] || PICS="$RUN_HOME/Pictures"
+TF="$DESK/Tidy OLED"
+sudo -u "$RUN_USER" mkdir -p "$TF" "$MUSIC" "$MIDI" "$PICS" "$RUN_HOME/.config/tidy-oled"
+ln -sfn "$MUSIC" "$TF/Music (MP3 and Opus)"
+ln -sfn "$MIDI" "$TF/MIDI songs"
+ln -sfn "$PICS" "$TF/Doodles (in Pictures)"
+ln -sfn "$RUN_HOME/.config/tidy-oled" "$TF/Saved settings and high scores"
+ln -sfn /etc/tidy-oled.ini "$TF/Settings file (tidy-oled.ini)"
+ln -sfn /opt/tidy-oled "$TF/Program files"
+echo "$DESKTOP_ENTRY" > "$TF/Tidy OLED Remote.desktop"
+echo "$APPS_ENTRY" > "$TF/Tidy OLED Apps.desktop"
+printf '%s\n' "[Desktop Entry]" "Type=Link" "Name=Tidy OLED help (GitHub)" "Icon=help-browser" \
+  "URL=https://github.com/hardwaremack-prog/tidy-oled-pi#readme" > "$TF/Tidy OLED help.desktop"
+chown -h "$RUN_USER": "$TF" "$TF"/*
+chmod +x "$TF"/*.desktop
+for f in "$TF"/*.desktop; do
+  sudo -u "$RUN_USER" XDG_RUNTIME_DIR=/run/user/$RUN_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$RUN_UID/bus \
+    gio set "$f" metadata::trusted true 2>/dev/null || true
+done
+
 echo
 echo "== Looking for the screen"
 i2cdetect -y 1 2>/dev/null | grep -qE " 3c| 3d" && echo "Found it on I2C." || echo "Not seen yet (that's normal before a reboot, or check the 4 wires)."

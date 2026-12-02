@@ -34,6 +34,8 @@ It downloads Tidy OLED, installs everything it needs, and starts it. The same li
 - **Network**: the last 60 seconds of download (filled) and upload (line), the speed now, and the totals since boot. **When there's a burst of traffic (over 500 KB/s by default), the screen jumps to this page by itself**, stays while it lasts, and carries on 5 seconds after it calms down.
 - **Top CPU / Top RAM**: the 3 busiest programs, like `top`. Programs with many processes (like Chromium) are added together, and Python or Node programs show their script's name.
 
+
+**The Tidy OLED folder on the desktop** has everything in one place: *Music (MP3 and Opus)*, *MIDI songs*, *Doodles (in Pictures)*, *Saved settings and high scores*, the *Settings file (tidy-oled.ini)* (editing it needs `sudo`), the *Program files*, plus the Remote and Apps icons and a link to this help page. They're shortcuts, so deleting the folder doesn't delete your music or drawings.
 ## Wiring (the header on the back of the Pi 400)
 
 ![Wiring](docs/wiring.svg)
