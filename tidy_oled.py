@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.8"
+VERSION = "2.8.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1046,7 +1046,7 @@ def draw_stopwatch(ctl):
     if ctl.button:
         g.centre(62, "Hold button 1 s to stop" if ctl.sw_run else "1 s: go on   3 s: reset" if m_s else "Hold button 1 s to start")
     else:
-        g.centre(62, "Stop it from the remote" if ctl.sw_run else "Go on or reset: remote" if m_s else "Start it from the remote")
+        g.centre(62, "Keys: Apps > Stopwatch" if not ctl.sw_run else "Stop: Apps > Stopwatch")
     if ctl.sw_run: g.moving = True
 
 
@@ -2043,7 +2043,9 @@ def main():
         note("CAN'T REBOOT: RUN INSTALL.SH AGAIN", 5)
     APPS["a"] = APPS_MOD.Apps({"term": hook("term", "1"), "bt": hook("bt", "1"), "stopwatch": hook("goto", P_SW),
                                "sleep": hook("sleep", True), "jukebox": lambda: JB["j"],
-                               "update": menu_update, "reboot": menu_reboot}, MP3["p"])
+                               "update": menu_update, "reboot": menu_reboot,
+                               "sw": {"ms": lambda: ctl.sw_ms(), "run": lambda: ctl.sw_run,
+                                      "toggle": lambda: stopwatch(), "reset": lambda: stopwatch(reset=True)}}, MP3["p"])
     KBD["on"] = bool(load_state().get("kbd", True))   # on unless it was switched off in the remote
     try:
         JB["j"] = MIDI.Jukebox(CFG["midi"]["folder"], CFG["midi"]["soundfont"], STATE_PATH)

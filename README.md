@@ -77,6 +77,7 @@ It starts by itself at every boot. To check that the screen is seen, run `i2cdet
 - **Games:** all the games, with your best scores.
 - **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, Stopwatch, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
   - **System monitor:** CPU, temperature, RAM and disk as bars, a graph of the last 40 seconds of CPU, and a little face that smiles when the Pi is calm, puffs when it's busy and sweats when it's hot. The yellow strip shows network up / down, the CPU clock and how long it's been on. Esc goes back.
+  - **Stopwatch:** run it from the keyboard. **Space** start / stop, **L** or **Enter** lap (the last two laps show in the yellow strip), **R** or **Backspace** reset, **Esc** back. It's the same stopwatch as the Stopwatch page and the remote, and it keeps running after Esc.
   - **Check for updates:** looks on GitHub and, if there's a newer version, installs it (the same as the remote's button).
   - **Reboot the Pi:** press Space twice (it asks "Sure?" first) so a slip doesn't reboot it.
 - **MP3:** the MP3s in your Music folder, including its sub-folders. Pick one to play it, and it goes on to the next when it ends. Pause and Stop sit at the top while one plays, a note marks the song that's playing, and it shows on the Now Playing page too.

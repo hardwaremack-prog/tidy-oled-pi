@@ -515,6 +515,55 @@ class SysMon:
         g.text(127 - g.width("ESC"), 63, "ESC")
 
 
+# ====================================================================== the stopwatch, with the keyboard
+class StopwatchView:
+    """The same stopwatch as the Stopwatch page, run from the keyboard. Space: start / stop. L or Enter: lap.
+    R or Backspace: reset. Esc: back (it keeps running, and the page shows it)."""
+    name, title = "stopwatch", "Stopwatch"
+    no_score = True
+
+    def __init__(self, sw):
+        self.sw = sw; self.over = False; self.score = 0; self.laps = []; self.flash = 0
+
+    @staticmethod
+    def fmt(m_s, tenths=True):
+        sec = m_s // 1000; h = sec // 3600; m = sec // 60 % 60
+        if h: return "%d:%02d:%02d" % (h, m, sec % 60)
+        return ("%02d:%02d.%d" % (m, sec % 60, m_s // 100 % 10)) if tenths else "%02d:%02d" % (m, sec % 60)
+
+    def chars(self, cs):
+        for c in cs.lower():
+            if c in "l\r" and self.sw["run"]():
+                self.laps.append(self.sw["ms"]()); self.flash = 0.6
+            elif c in "r\x7f\b":
+                self.sw["reset"](); self.laps = []
+
+    def update(self, dt, presses, held):
+        self.flash = max(0, self.flash - dt)
+        if "fire" in presses: self.sw["toggle"]()
+
+    def draw(self, g, best):
+        m_s = self.sw["ms"](); run = self.sw["run"]()
+        g.set_font("f5x7")
+        g.text(0, 7, "STOPWATCH"); st = "RUNNING" if run else "STOPPED" if m_s else "READY"
+        g.text(128 - g.width(st), 7, st); g.hline(0, 9, 128)
+        b = self.fmt(m_s)
+        g.set_font("logi32")
+        if g.width(b) > 126: g.set_font("helvB18")
+        g.centre(42 if not self.laps else 40, b)
+        if self.flash and self.laps:                   # "LAP n" for a moment after L
+            g.set_font("f5x7"); g.color = 0; g.box(40, 12, 48, 9); g.color = 1; g.centre(19, "LAP %d" % len(self.laps))
+        g.set_font("f4x6")                             # the yellow strip: the last laps, then the keys
+        if self.laps:
+            last = self.laps[-2:]; n = len(self.laps)
+            parts = ["L%d %s" % (n - len(last) + i + 1, self.fmt(t - (self.laps[n - len(last) + i - 1] if n - len(last) + i else 0)))
+                     for i, t in enumerate(last)]
+            g.text(0, 55, "  ".join(parts))
+        else:
+            g.text(0, 55, "SPACE START/STOP  L LAP")
+        g.text(0, 63, "R RESET  ESC BACK (KEEPS GOING)")
+
+
 # ====================================================================== what's in the folders
 class Apps:
     """The menu's folders. `hooks` reach the rest of Tidy OLED (terminal, Bluetooth, the pages, the MIDI jukebox)."""
@@ -545,7 +594,8 @@ class Apps:
                 {"label": "Terminal", "kind": "action", "do": self.h["term"]},
                 {"label": "Bluetooth", "kind": "action", "do": self.h["bt"]},
                 {"label": "System monitor", "kind": "view", "make": SysMon},
-                {"label": "Stopwatch", "kind": "action", "do": self.h["stopwatch"]},
+                {"label": "Stopwatch", "kind": "view", "make": lambda: StopwatchView(self.h["sw"])} if "sw" in self.h
+                else {"label": "Stopwatch", "kind": "action", "do": self.h["stopwatch"]},
                 {"label": "Screen off", "kind": "action", "do": self.h["sleep"]},
                 {"label": "Check for updates", "kind": "action", "do": self.h["update"]},
                 {"label": self._reboot_label(), "kind": "action", "do": self._reboot},
