@@ -126,7 +126,7 @@ A real bash shell on the little screen: 25 columns by 9 lines in a readable 5×7
 - **Remote:** click **Terminal**, then just type in the remote window. Ctrl+V pastes, and there are buttons for Esc, Tab, Ctrl+C, Ctrl+D and the arrows.
 - **Esc** leaves it when you're at the prompt (inside `nano`, `vi`, `less` and the like, Esc still goes to the program). `exit` works too.
 - Linux commands are lower case (`ps`, `ls`, `dir`), but if you type `PS` or `DIR` it runs the lower-case one for you. `cls`, `ipconfig` and `tasklist` work too.
-- Caps Lock starts from the keyboard's light and keeps the light in step.
+- Caps Lock always starts off when the terminal (or a game) opens, and the keyboard's light follows it.
 - For safety, the terminal only works on the Pi itself. It's turned off for phones and other computers, even if you open the remote to your network.
 
 ## Games

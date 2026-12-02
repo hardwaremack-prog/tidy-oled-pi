@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.9"
+VERSION = "2.9.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1576,10 +1576,12 @@ def kbd_loop():
                     KBD["err"] = str(e)
             game_on = GAME["r"] is not None
             if want_k_was is False and (TERM["t"] is not None or game_on or BT["b"] is not None):
-                caps = False                                  # taking the keyboard: start from its Caps Lock light
+                # taking the keyboard: Caps Lock always starts off, and its light goes off to match (the Pi 400's
+                # keyboard can report its light as on when it isn't, which made everything type in capitals)
+                caps = False
                 for p_, d_ in devs.items():
                     try:
-                        if info[p_]["kbd"] and E.LED_CAPSL in d_.leds(): caps = True
+                        if info[p_]["kbd"]: d_.set_led(E.LED_CAPSL, 0)
                     except (OSError, AttributeError): pass
             want_k_was = TERM["t"] is not None or game_on or BT["b"] is not None
             want_k = game_on or TERM["t"] is not None or BT["b"] is not None   # the keyboard: games, terminal, Bluetooth
