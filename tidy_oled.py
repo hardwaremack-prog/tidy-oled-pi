@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.9.5"
+VERSION = "2.9.6"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1562,7 +1562,7 @@ def kbd_loop():
                         if path in devs: continue
                         try:
                             d = evdev.InputDevice(path)
-                            caps = d.capabilities(); keys = caps.get(E.EV_KEY, []); rel = caps.get(E.EV_REL, [])
+                            cap = d.capabilities(); keys = cap.get(E.EV_KEY, []); rel = cap.get(E.EV_REL, [])
                             kb = E.KEY_A in keys and E.KEY_SPACE in keys           # a keyboard
                             mo = E.REL_X in rel and E.BTN_LEFT in keys             # a mouse
                             # media buttons: a Bluetooth speaker or headphones (BlueZ turns their play / pause / next
