@@ -1,6 +1,16 @@
-# the shell on the little OLED (32 x 10): your usual settings, then a short prompt that fits
+# the shell on the little OLED (25 x 9): your usual settings, then a short prompt that fits
 [ -f ~/.bashrc ] && . ~/.bashrc
 PS1='\[\e[7m\]\W\[\e[0m\]\$ '
-export PAGER=less LESS=-R COLUMNS=32 LINES=10
+export PAGER=less LESS=-R COLUMNS=25 LINES=9
 alias ls='ls --color=never -C'
-echo "OLED terminal  Ctrl+Alt+O: leave"
+alias cls=clear dir='ls -C' ipconfig='ip -br addr' tasklist='ps -e' ver='cat /etc/os-release | head -2'
+# Linux commands are lower case: PS, DIR, Ls... run as ps, dir, ls (and say so); a few Windows words work too
+command_not_found_handle() {
+    local low="${1,,}"
+    if [ "$low" != "$1" ] && type "$low" >/dev/null 2>&1; then
+        echo "(running $low: commands are lower case)" >&2; shift; eval "$low \"\$@\""; return
+    fi
+    echo "$1: no such command" >&2; return 127
+}
+echo "OLED terminal. Leave: Esc"
+echo "(or type exit, Ctrl+Alt+O)"

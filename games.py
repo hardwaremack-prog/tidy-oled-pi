@@ -508,6 +508,8 @@ class Runner:
         elif k in ("action", "file"):
             if it["do"]() == "exit": return "exit"
             self.refresh()
+        elif k == "view":                              # a full-screen app (the system monitor); Esc comes back here
+            self.game = it["make"](); self.state = "play"; self.keys.clear()
         elif k == "picture":
             from apps import PictureView
             self.game = PictureView(it["files"], it["i"], self.edit_picture); self.state = "play"; self.keys.clear()

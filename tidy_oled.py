@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.7.1"
+VERSION = "2.8"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1543,7 +1543,7 @@ def kbd_loop():
     MEDIA_KEYS.update({E.KEY_PLAYPAUSE: "toggle", E.KEY_PLAYCD: "toggle", E.KEY_PAUSECD: "toggle", E.KEY_PLAY: "toggle",
                        E.KEY_NEXTSONG: "next", E.KEY_PREVIOUSSONG: "prev", E.KEY_STOPCD: "stop",
                        E.KEY_FASTFORWARD: "next", E.KEY_REWIND: "prev"})
-    devs = {}; info = {}; grabbed = False; scan_at = 0; mods = set(); caps = False
+    devs = {}; info = {}; grabbed = False; scan_at = 0; mods = set(); caps = False; want_k_was = False
     try: table = SV.keytable()
     except Exception: table = {}
     KBD["ok"] = True
@@ -1574,6 +1574,13 @@ def kbd_loop():
                 except OSError as e:
                     KBD["err"] = str(e)
             game_on = GAME["r"] is not None
+            if want_k_was is False and (TERM["t"] is not None or game_on or BT["b"] is not None):
+                caps = False                                  # taking the keyboard: start from its Caps Lock light
+                for p_, d_ in devs.items():
+                    try:
+                        if info[p_]["kbd"] and E.LED_CAPSL in d_.leds(): caps = True
+                    except (OSError, AttributeError): pass
+            want_k_was = TERM["t"] is not None or game_on or BT["b"] is not None
             want_k = game_on or TERM["t"] is not None or BT["b"] is not None   # the keyboard: games, terminal, Bluetooth
             for path, d in devs.items():                     # the mouse: only while the games are open
                 i = info[path]
@@ -1644,7 +1651,12 @@ def kbd_loop():
                         if ev.value in (1, 2): volume(5 if ev.code in (E.KEY_EQUAL, E.KEY_KPPLUS) else -5)   # + / -: volume
                         continue
                     if ev.value == 1 and ev.code == E.KEY_CAPSLOCK:
-                        caps = not caps; continue
+                        caps = not caps
+                        for p_, d_ in devs.items():           # the desktop can't see it while we hold the keyboard
+                            if info[p_]["kbd"]:
+                                try: d_.set_led(E.LED_CAPSL, 1 if caps else 0)
+                                except (OSError, AttributeError): pass
+                        continue
                     if ev.code == E.KEY_F4 and TERM["t"] is None:                  # F4: Bluetooth on the screen
                         if ev.value == 1: EV["bt"] = "toggle"; TOUCH["t"] = ms()
                         continue
@@ -1673,6 +1685,8 @@ def kbd_loop():
                         continue
                     t = TERM["t"]
                     if t is not None:                     # typing into the terminal (held keys repeat)
+                        if ev.code == E.KEY_ESC and ev.value == 1 and not (ctrl or alt or shift) and t.at_prompt():
+                            EV["term"] = "0"; continue        # Esc at the prompt: back to the pages (in nano, vi... it's Esc)
                         if ev.value in (1, 2):
                             sp = SV.special_from_code(ev.code)
                             if sp: t.write(("\x1b" + sp) if alt and len(sp) == 1 else sp)
@@ -2011,8 +2025,25 @@ def main():
     def hook(k, v):
         def f(): EV[k] = v; return "exit"
         return f
+    def menu_update():                                # Apps > Utilities > Check for updates
+        def go():
+            note("CHECKING GITHUB...", 15); c = update_check()
+            if c.get("error"): note(c["error"][:40].upper(), 4); return
+            if not c["newer"]: note("UP TO DATE (v%s)" % VERSION, 3); return
+            note("UPDATING TO v%s..." % c["latest"], 8); r = update_start()
+            if r.get("error"): note("UPDATE: " + r["error"][:30].upper(), 5)
+        threading.Thread(target=go, daemon=True).start()
+
+    def menu_reboot():                                # Apps > Utilities > Reboot the Pi (pressed twice)
+        note("REBOOTING...", 30)
+        for cmd in (["sudo", "-n", "/usr/bin/systemctl", "reboot"], ["systemctl", "reboot"]):
+            try:
+                if subprocess.run(cmd, capture_output=True, timeout=15).returncode == 0: return
+            except Exception: pass
+        note("CAN'T REBOOT: RUN INSTALL.SH AGAIN", 5)
     APPS["a"] = APPS_MOD.Apps({"term": hook("term", "1"), "bt": hook("bt", "1"), "stopwatch": hook("goto", P_SW),
-                               "sleep": hook("sleep", True), "jukebox": lambda: JB["j"]}, MP3["p"])
+                               "sleep": hook("sleep", True), "jukebox": lambda: JB["j"],
+                               "update": menu_update, "reboot": menu_reboot}, MP3["p"])
     KBD["on"] = bool(load_state().get("kbd", True))   # on unless it was switched off in the remote
     try:
         JB["j"] = MIDI.Jukebox(CFG["midi"]["folder"], CFG["midi"]["soundfont"], STATE_PATH)

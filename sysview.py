@@ -155,7 +155,8 @@ def draw_goodbye(g, going):
 
 
 # ====================================================================== a terminal on the little screen
-COLS, ROWS = 32, 10
+COLS, ROWS = 25, 9                       # the 5x7 font: real lower-case letters you can read (4x6 was too small)
+CW, CH = 5, 7
 
 # Linux key codes -> (plain, with shift), US layout
 _KEYS = {}
@@ -247,6 +248,11 @@ class OledTerm:
         try: os.write(self.fd, s.encode() if isinstance(s, str) else s)
         except OSError: self.alive = False
 
+    def at_prompt(self):
+        """True when the shell itself is waiting for a command (no program like nano or top running)."""
+        try: return os.tcgetpgrp(self.fd) == self.pid
+        except OSError: return False
+
     def close(self):
         try: os.kill(self.pid, 9)
         except OSError: pass
@@ -257,22 +263,22 @@ class OledTerm:
         self.alive = False
 
     def draw(self, g, blink):
-        g.set_font("f4x6")
+        g.set_font("f5x7")
         with self.lock:
             buf = self.screen.buffer; cx, cy = self.screen.cursor.x, self.screen.cursor.y
             hidden = self.screen.cursor.hidden
             for y in range(ROWS):
-                row = buf[y]; base = 1 + y * 6 + 5
+                row = buf[y]; base = y * CH + 6
                 line = "".join(row[x].data for x in range(COLS))
                 if line.strip(): g.text(0, base, line)
                 for x in range(COLS):                  # reverse video (prompts, menus, selections)
                     ch = row[x]
                     if ch.reverse:
-                        g.color = 1; g.box(x * 4, base - 5, 4, 6); g.color = 0; g.text(x * 4, base, ch.data); g.color = 1
+                        g.color = 1; g.box(x * CW, y * CH, CW, CH); g.color = 0; g.text(x * CW, base, ch.data); g.color = 1
             self.dirty = False
         if blink and not hidden and 0 <= cx < COLS and 0 <= cy < ROWS:
-            x, y = cx * 4, 1 + cy * 6
-            for yy in range(y, y + 6):                 # an inverse block cursor
-                for xx in range(x, min(128, x + 4)):
+            x, y = cx * CW, cy * CH
+            for yy in range(y, y + CH):                # an inverse block cursor
+                for xx in range(x, min(128, x + CW)):
                     i = yy * 128 + xx
                     if 0 <= yy < 64: g.buf[i] = 0 if g.buf[i] else 1

@@ -38,7 +38,8 @@ usermod -aG i2c,gpio,video,input,systemd-journal,bluetooth "$RUN_USER" || true
 
 # the remote's Update button: Tidy OLED may run the updater (and only that) as root
 install -m 755 -o root -g root "$SRC/tidy-oled-update" /usr/local/sbin/tidy-oled-update
-echo "$RUN_USER ALL=(root) NOPASSWD: /usr/local/sbin/tidy-oled-update" > /tmp/tidy-oled.sudoers
+# the only things Tidy OLED may do as root: run its own updater, and reboot (Apps > Utilities)
+echo "$RUN_USER ALL=(root) NOPASSWD: /usr/local/sbin/tidy-oled-update, /usr/bin/systemctl reboot" > /tmp/tidy-oled.sudoers
 if visudo -cf /tmp/tidy-oled.sudoers >/dev/null; then
   install -m 440 -o root -g root /tmp/tidy-oled.sudoers /etc/sudoers.d/tidy-oled
 fi

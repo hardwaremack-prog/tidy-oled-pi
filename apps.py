@@ -394,11 +394,139 @@ class PictureView:
             g.text(1, 63, "%d/%d %s" % (self.i + 1, len(self.files), nm)); g.text(128 - g.width("E: EDIT"), 63, "E: EDIT")
 
 
+# ====================================================================== a little system monitor
+class SysMon:
+    """CPU, memory, disk and temperature as bars, a tiny CPU graph, and Pi's face: happy when things are calm,
+    puffing when busy, sweating when hot. The yellow strip: network up / down and how long it's been on."""
+    name, title = "sysmon", "System"
+    no_score = True
+
+    def __init__(self):
+        self.over = False; self.score = 0; self.hist = [0] * 40; self.at = 0
+        self.cpu = self.mem = self.disk = 0; self.temp = None; self.up = self.down = 0.0; self.uptime = 0
+        self.prev_cpu = self.prev_net = None; self.mem_txt = ""; self.clock = "--"; self.blink = 0; self.read()
+
+    @staticmethod
+    def _cpu():
+        with open("/proc/stat") as f: v = [int(x) for x in f.readline().split()[1:]]
+        idle = v[3] + (v[4] if len(v) > 4 else 0)
+        return sum(v), idle
+
+    @staticmethod
+    def _net():
+        rx = tx = 0
+        with open("/proc/net/dev") as f:
+            for line in f.readlines()[2:]:
+                name, data = line.split(":", 1)
+                if name.strip() == "lo": continue
+                d = data.split(); rx += int(d[0]); tx += int(d[8])
+        return time.time(), rx, tx
+
+    def read(self):
+        try:
+            tot, idle = self._cpu()
+            if self.prev_cpu:
+                dt, di = tot - self.prev_cpu[0], idle - self.prev_cpu[1]
+                self.cpu = max(0, min(100, round(100 * (dt - di) / dt))) if dt else 0
+            self.prev_cpu = (tot, idle)
+        except (OSError, ValueError): pass
+        try:
+            m = {}
+            with open("/proc/meminfo") as f:
+                for line in f:
+                    k, v = line.split(":", 1); m[k] = int(v.split()[0])
+            used = m["MemTotal"] - m.get("MemAvailable", m.get("MemFree", 0))
+            self.mem = round(100 * used / m["MemTotal"])
+            self.mem_txt = "%.1f/%.0fG" % (used / 1048576, m["MemTotal"] / 1048576) if m["MemTotal"] > 1048576 else \
+                "%d/%dM" % (used // 1024, m["MemTotal"] // 1024)
+        except (OSError, ValueError, KeyError, ZeroDivisionError): pass
+        try:
+            st = os.statvfs("/"); self.disk = round(100 * (1 - st.f_bavail / st.f_blocks)) if st.f_blocks else 0
+        except OSError: pass
+        try:
+            with open("/sys/class/thermal/thermal_zone0/temp") as f: self.temp = int(f.read()) / 1000
+        except (OSError, ValueError): self.temp = None
+        try:
+            now = self._net()
+            if self.prev_net and now[0] > self.prev_net[0]:
+                dt = now[0] - self.prev_net[0]
+                self.down = (now[1] - self.prev_net[1]) / dt; self.up = (now[2] - self.prev_net[2]) / dt
+            self.prev_net = now
+        except (OSError, ValueError, IndexError): pass
+        try:
+            with open("/proc/uptime") as f: self.uptime = int(float(f.read().split()[0]))
+        except (OSError, ValueError): pass
+        try:
+            with open("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq") as f: self.clock = "%dMHZ" % (int(f.read()) // 1000)
+        except (OSError, ValueError): self.clock = "--"
+        self.hist = self.hist[1:] + [self.cpu]
+
+    def update(self, dt, presses, held):
+        self.at += dt; self.blink += dt
+        if self.at >= 1.0: self.at = 0; self.read()
+
+    @staticmethod
+    def rate(b):
+        for u in ("B", "K", "M", "G"):
+            if b < 1000 or u == "G": return ("%d%s" % (b, u)) if b >= 10 or u == "B" else ("%.1f%s" % (b, u))
+            b /= 1024
+
+    def face(self, g, cx, cy):
+        hot = self.temp is not None and self.temp >= 70; busy = self.cpu >= 70
+        g.circle(cx, cy, 10)
+        if self.blink % 4 < 0.15:                      # a blink now and then
+            g.hline(cx - 5, cy - 3, 3); g.hline(cx + 3, cy - 3, 3)
+        elif busy:                                     # squinting with effort
+            g.line(cx - 6, cy - 4, cx - 3, cy - 3); g.line(cx + 6, cy - 4, cx + 3, cy - 3)
+        else:
+            g.disc(cx - 4, cy - 3, 1); g.disc(cx + 4, cy - 3, 1)
+        if busy or hot:                                # an "o" mouth: puffing
+            g.circle(cx, cy + 4, 2)
+        elif self.cpu >= 35:                           # a straight face: working
+            g.hline(cx - 3, cy + 4, 7)
+        else:                                          # a smile: all calm
+            g.px(cx - 4, cy + 2); g.px(cx + 4, cy + 2); g.hline(cx - 3, cy + 3, 2); g.hline(cx + 2, cy + 3, 2); g.hline(cx - 1, cy + 4, 3)
+        if hot:                                        # a drop of sweat
+            g.px(cx + 11, cy - 6); g.vline(cx + 11, cy - 5, 2); g.hline(cx + 10, cy - 3, 3); g.px(cx + 11, cy - 2)
+        else:                                          # rosy cheeks
+            g.px(cx - 7, cy + 1); g.px(cx + 7, cy + 1)
+
+    def draw(self, g, best):
+        g.set_font("f4x6")
+        rows = (("CPU", self.cpu, "%d%%" % self.cpu),
+                ("TEMP", min(100, round(self.temp or 0)), "%dC" % round(self.temp) if self.temp is not None else "--"),
+                ("RAM", self.mem, "%d%%" % self.mem), ("DISK", self.disk, "%d%%" % self.disk))
+        for i, (lab, pct, val) in enumerate(rows):
+            y = 2 + i * 11
+            g.text(0, y + 6, lab)
+            g.frame(18, y, 44, 7); g.box(19, y + 1, round(42 * max(0, min(100, pct)) / 100), 5)
+            g.text(83 - g.width(val), y + 6, val)
+        self.face(g, 106, 13)
+        gx, gy, gh = 87, 33, 13                        # the CPU graph, the last 40 seconds
+        g.frame(gx - 1, gy - 1, 42, gh + 2)
+        for i, v in enumerate(self.hist):
+            h = round(gh * v / 100)
+            if h: g.vline(gx + i, gy + gh - h, h)
+        # the yellow strip
+        u = self.uptime; up = "%dd %dh" % (u // 86400, u // 3600 % 24) if u >= 86400 else "%dh %02dm" % (u // 3600, u // 60 % 60)
+        g.triangle(1, 55, 5, 55, 3, 51); g.text(8, 56, self.rate(self.up))
+        g.triangle(1, 58, 5, 58, 3, 62); g.text(8, 63, self.rate(self.down))
+        g.text(40, 56, "CLOCK " + self.clock); g.text(40, 63, "ON " + up)
+        g.text(127 - g.width("ESC"), 63, "ESC")
+
+
 # ====================================================================== what's in the folders
 class Apps:
     """The menu's folders. `hooks` reach the rest of Tidy OLED (terminal, Bluetooth, the pages, the MIDI jukebox)."""
     def __init__(self, hooks, mp3):
-        self.h = hooks; self.mp3 = mp3
+        self.h = hooks; self.mp3 = mp3; self.reboot_ask = 0
+
+    def _reboot_label(self):
+        return "Sure? Space again: reboot" if time.time() - self.reboot_ask < 5 else "Reboot the Pi"
+
+    def _reboot(self):                                 # twice, so a slip doesn't reboot it
+        if time.time() - self.reboot_ask < 5: return self.h["reboot"]()
+        self.reboot_ask = time.time()
 
     def root(self):
         return [{"label": "Games", "kind": "folder", "open": self.games},
@@ -416,8 +544,11 @@ class Apps:
         return [{"label": "Doodle (draw)", "kind": "game", "name": "doodle"},
                 {"label": "Terminal", "kind": "action", "do": self.h["term"]},
                 {"label": "Bluetooth", "kind": "action", "do": self.h["bt"]},
+                {"label": "System monitor", "kind": "view", "make": SysMon},
                 {"label": "Stopwatch", "kind": "action", "do": self.h["stopwatch"]},
                 {"label": "Screen off", "kind": "action", "do": self.h["sleep"]},
+                {"label": "Check for updates", "kind": "action", "do": self.h["update"]},
+                {"label": self._reboot_label(), "kind": "action", "do": self._reboot},
                 {"label": "Back to the pages", "kind": "action", "do": lambda: "exit"}]
 
     def opus_list(self): return self.mp3_list("opus")

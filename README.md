@@ -75,7 +75,10 @@ It starts by itself at every boot. To check that the screen is seen, run `i2cdet
 **Ctrl+Alt+A** opens the **APPS** menu on the screen. So do the **Tidy OLED Apps** icon on the desktop and the remote's **Apps** button. It has five folders:
 
 - **Games:** all the games, with your best scores.
-- **Utilities:** Doodle, Terminal, Bluetooth, Stopwatch, Screen off, and Back to the pages.
+- **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, Stopwatch, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
+  - **System monitor:** CPU, temperature, RAM and disk as bars, a graph of the last 40 seconds of CPU, and a little face that smiles when the Pi is calm, puffs when it's busy and sweats when it's hot. The yellow strip shows network up / down, the CPU clock and how long it's been on. Esc goes back.
+  - **Check for updates:** looks on GitHub and, if there's a newer version, installs it (the same as the remote's button).
+  - **Reboot the Pi:** press Space twice (it asks "Sure?" first) so a slip doesn't reboot it.
 - **MP3:** the MP3s in your Music folder, including its sub-folders. Pick one to play it, and it goes on to the next when it ends. Pause and Stop sit at the top while one plays, a note marks the song that's playing, and it shows on the Now Playing page too.
 - **OPUS:** the same for your Opus files (`.opus`).
 - **MIDI:** the songs in the MIDI player. Pick one to play it.
@@ -114,11 +117,13 @@ When you shut down or restart, it shows **SHUTTING DOWN** or **RESTARTING** over
 
 ## Terminal on the screen
 
-A real bash shell on the little screen: 32 columns by 10 lines, with a blinking cursor and a short prompt so there's room to type. Full-screen programs like `htop`, `nano` and `less` work too.
+A real bash shell on the little screen: 25 columns by 9 lines in a readable 5×7 font with real lower-case letters, a blinking cursor and a short prompt so there's room to type. Full-screen programs like `htop`, `nano` and `less` work too.
 
 - **Pi keyboard:** **Ctrl+Alt+O** opens it and closes it again. While it's open, your typing goes to the OLED shell only.
 - **Remote:** click **Terminal**, then just type in the remote window. Ctrl+V pastes, and there are buttons for Esc, Tab, Ctrl+C, Ctrl+D and the arrows.
-- Type `exit` to leave.
+- **Esc** leaves it when you're at the prompt (inside `nano`, `vi`, `less` and the like, Esc still goes to the program). `exit` works too.
+- Linux commands are lower case (`ps`, `ls`, `dir`), but if you type `PS` or `DIR` it runs the lower-case one for you. `cls`, `ipconfig` and `tasklist` work too.
+- Caps Lock starts from the keyboard's light and keeps the light in step.
 - For safety, the terminal only works on the Pi itself. It's turned off for phones and other computers, even if you open the remote to your network.
 
 ## Games
