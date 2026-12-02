@@ -74,13 +74,17 @@ It starts by itself at every boot. To check that the screen is seen, run `i2cdet
 
 ![Apps menu](docs/apps.png)
 
+![Utilities: menu, system monitor, AI chat, stopwatch, terminal](docs/utilities.png)
+
+*Utilities: the menu, System monitor (calm and busy-and-hot), AI Chat (and with the AI off), the keyboard Stopwatch, the terminal in its new 5×7 font, and the Apps folders with OPUS.*
+
 **Ctrl+Alt+A** opens the **APPS** menu on the screen. So do the **Tidy OLED Apps** icon on the desktop and the remote's **Apps** button. It has five folders:
 
 - **Games:** all the games, with your best scores.
 - **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, Stopwatch, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
   - **System monitor:** CPU, temperature, RAM and disk as bars, a graph of the last 40 seconds of CPU, and a little face that smiles when the Pi is calm, puffs when it's busy and sweats when it's hot. The yellow strip shows network up / down, the CPU clock and how long it's been on. Esc goes back.
   - **AI Chat:** a chat with the small AI that runs on the Pi itself: the same one as the **RPi Task Manager's F5 AI** (Ollama, and the model you picked there). Nothing you type leaves the Pi. Type your question and press **Enter**; the answer streams in, kept short to suit the little screen. **Up / Down** scroll, **Esc** stops an answer (or goes back), and typing **/new** starts a new chat. The top line shows the model and how much memory the AI is using.
-  - **AI on / off:** the next line shows whether the AI is on and how much memory it's using (e.g. *AI on 640MB: turn off*). Turning it off stops the AI engine completely, so all that memory is free for games or other programs; turn it back on here, or press Enter in AI Chat. It uses the Task Manager's own AI switch when that's installed. If the AI isn't installed yet, install it from the Task Manager (F5).
+  - **AI on / off:** the next line shows whether the AI is on and how much memory it's using (e.g. *Turn AI off (640MB)* or *Turn AI on*). Turning it off stops the AI engine completely, so all that memory is free for games or other programs; turn it back on here, or press Enter in AI Chat. It uses the Task Manager's own AI switch when that's installed. If the AI isn't installed yet, install it from the Task Manager (F5).
   - **Stopwatch:** run it from the keyboard. **Space** start / stop, **L** or **Enter** lap (the last two laps show in the yellow strip), **R** or **Backspace** reset, **Esc** back. It's the same stopwatch as the Stopwatch page and the remote, and it keeps running after Esc.
   - **Check for updates:** looks on GitHub and, if there's a newer version, installs it (the same as the remote's button).
   - **Reboot the Pi:** press Space twice (it asks "Sure?" first) so a slip doesn't reboot it.
@@ -111,6 +115,8 @@ The installer puts two icons on the desktop and in the menu (Accessories / Syste
 It works even before the screen is wired up. The remote shows "no screen found – mirror only", and the screen is picked up by itself once it's connected. To use the remote from your phone too, set `listen = 0.0.0.0` under `[remote]` in the settings, then open `http://<pi name>.local:8099`.
 
 ![The remote](docs/remote.png)
+
+*The remote: the screen mirror, the MIDI / MP3 / OPUS music box with Convert to Opus, the games, and the now-playing bar with album art at the bottom.*
 
 ## Boot and shutdown on the screen
 

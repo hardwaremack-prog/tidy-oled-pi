@@ -574,13 +574,13 @@ class Apps:
         from aichat import AIChat
         return AIChat(self.h["ai"])
 
-    def _ai_label(self):                               # "AI: on, 640 MB (turn off)" / "AI: off (turn on)"
+    def _ai_label(self):                               # "Turn AI off (640MB)" / "Turn AI on"
         ai = self.h.get("ai")
         if ai is None: return "AI: not here"
         if ai.switching: return "AI: turning %s..." % ai.switching
         st = ai.status(fresh=True)
         if not st["installed"]: return "AI: not installed"
-        return ("AI on %dMB: turn off" % st["mb"]) if st["on"] else "AI off: turn on"
+        return ("Turn AI off (%dMB)" % st["mb"]) if st["on"] else "Turn AI on"
 
     def _ai_switch(self):
         ai = self.h.get("ai")
