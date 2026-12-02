@@ -532,7 +532,7 @@ class StopwatchView:
         return ("%02d:%02d.%d" % (m, sec % 60, m_s // 100 % 10)) if tenths else "%02d:%02d" % (m, sec % 60)
 
     def chars(self, cs):
-        for c in cs.lower():
+        for c in "".join(cs).lower():                 # (cs: a list of the letters typed)
             if c in "l\r" and self.sw["run"]():
                 self.laps.append(self.sw["ms"]()); self.flash = 0.6
             elif c in "r\x7f\b":

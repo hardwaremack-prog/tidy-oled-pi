@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.9.1"
+VERSION = "2.9.2"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -2316,10 +2316,19 @@ def main():
             wake_at = t
             if t - game_frame >= 33:                  # ~30 frames a second
                 dt = (t - game_frame) / 1000 if game_frame else 0.033; game_frame = t
-                if GAME["r"].update(dt) == "exit":
+                try:
+                    res = GAME["r"].update(dt)
+                    if res != "exit": g.clear(); g.color = 1; GAME["r"].draw(g)
+                except Exception as e:                # a bug in one game or app: back to the menu, not a restart
+                    import traceback; traceback.print_exc()
+                    r_ = GAME["r"]; res = None
+                    try: r_.state = "menu"; r_.refresh()
+                    except Exception: res = "exit"
+                    note("OOPS: %s" % e.__class__.__name__.upper(), 3)
+                    if res != "exit": g.clear(); g.color = 1; r_.draw(g)
+                if res == "exit":
                     GAME["r"] = None; KEYS.clear(); ctl.page_at = t; last_frame = 0
                 else:
-                    GAME["r"].draw(g)
                     if time.time() < OVERLAY["until"]:         # volume / song note, in the middle of the blue part
                         g.set_font("f5x7"); w = min(124, g.width(OVERLAY["text"]) + 8); x = (128 - w) // 2
                         g.color = 0; g.box(x, 17, w, 13); g.color = 1; g.frame(x, 17, w, 13); g.fit(x + 4, 27, OVERLAY["text"], x + w - 2)
