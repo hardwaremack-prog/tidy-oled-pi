@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.8.1"
+VERSION = "2.9"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -41,6 +41,7 @@ import sysview as SV                                  # the boot / shutdown scre
 import btview as BTV                                  # Bluetooth on the screen (F4)
 import apps as APPS_MOD                               # the apps menu (Ctrl+Alt+A): Games, Utilities, MP3, MIDI, Pictures
 import midi as MIDI                                   # the MIDI jukebox (songs dropped into the remote)
+import aichat as AI_MOD                               # the AI chat (Utilities): the local AI the Task Manager installs
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".config", "tidy-oled", "state.json")
 
 WDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -1697,6 +1698,23 @@ def kbd_loop():
                                 t.write(SV.chord(ch, ctrl, alt))
                         continue
                     if GAME["r"] is None: continue
+                    gm = GAME["r"].game if GAME["r"].state == "play" else None
+                    if gm is not None and getattr(gm, "wants_text", False):   # typing (the AI chat): every key is a letter
+                        if ev.code == E.KEY_ESC:
+                            if ev.value == 1 and getattr(gm, "esc_stays", lambda: False)(): KEYS.char("\x1b")
+                            elif ev.value == 1: KEYS.down("quit")
+                            elif ev.value == 0: KEYS.up("quit")
+                        elif ev.code in (E.KEY_UP, E.KEY_DOWN, E.KEY_PAGEUP, E.KEY_PAGEDOWN):
+                            a = "up" if ev.code in (E.KEY_UP, E.KEY_PAGEUP) else "down"
+                            if ev.value in (1, 2): KEYS.tap(a)
+                        elif ev.value in (1, 2):
+                            if ev.code in (E.KEY_ENTER, E.KEY_KPENTER): KEYS.char("\r")
+                            elif ev.code == E.KEY_BACKSPACE: KEYS.char("\b")
+                            elif ev.code in table and not ctrl and not alt:
+                                lo, hi = table[ev.code]; ch = hi if shift else lo
+                                if caps and lo.isalpha(): ch = lo if shift else hi
+                                KEYS.char(ch)
+                        continue
                     if ev.value == 1:                          # letters for the games that use them (Doodle, Chess...)
                         if ev.code in (E.KEY_ENTER, E.KEY_KPENTER): KEYS.char("\r")
                         elif ev.code in table: KEYS.char(table[ev.code][0])
@@ -1928,7 +1946,8 @@ def remote_server():
                 elif c == "click": KEYS.click("R" if (q.get("b") or ["L"])[0] == "R" else "L", *at)
             elif c == "char" and q.get("k"):            # a letter for the games that use them
                 k = q["k"][0]
-                if len(k) == 1: KEYS.char("\r" if k == "\r" else k.lower())
+                r_ = GAME["r"]; txt = r_ is not None and getattr(r_.game, "wants_text", False)
+                if len(k) == 1 or k in ("\b",): KEYS.char(k if txt or k in ("\r", "\b") else k.lower())
             elif c == "set":
                 if not change_setting((q.get("k") or [""])[0], (q.get("v") or [""])[0]):
                     return self.send(400, '{"error":"that setting or value is not allowed"}')
@@ -2043,7 +2062,7 @@ def main():
         note("CAN'T REBOOT: RUN INSTALL.SH AGAIN", 5)
     APPS["a"] = APPS_MOD.Apps({"term": hook("term", "1"), "bt": hook("bt", "1"), "stopwatch": hook("goto", P_SW),
                                "sleep": hook("sleep", True), "jukebox": lambda: JB["j"],
-                               "update": menu_update, "reboot": menu_reboot,
+                               "update": menu_update, "reboot": menu_reboot, "ai": AI_MOD.AI(),
                                "sw": {"ms": lambda: ctl.sw_ms(), "run": lambda: ctl.sw_run,
                                       "toggle": lambda: stopwatch(), "reset": lambda: stopwatch(reset=True)}}, MP3["p"])
     KBD["on"] = bool(load_state().get("kbd", True))   # on unless it was switched off in the remote

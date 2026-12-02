@@ -570,6 +570,23 @@ class Apps:
     def __init__(self, hooks, mp3):
         self.h = hooks; self.mp3 = mp3; self.reboot_ask = 0
 
+    def _ai_chat(self):
+        from aichat import AIChat
+        return AIChat(self.h["ai"])
+
+    def _ai_label(self):                               # "AI: on, 640 MB (turn off)" / "AI: off (turn on)"
+        ai = self.h.get("ai")
+        if ai is None: return "AI: not here"
+        if ai.switching: return "AI: turning %s..." % ai.switching
+        st = ai.status(fresh=True)
+        if not st["installed"]: return "AI: not installed"
+        return ("AI on %dMB: turn off" % st["mb"]) if st["on"] else "AI off: turn on"
+
+    def _ai_switch(self):
+        ai = self.h.get("ai")
+        if ai is None or not ai.status()["installed"]: return
+        ai.switch(not ai.status()["on"])
+
     def _reboot_label(self):
         return "Sure? Space again: reboot" if time.time() - self.reboot_ask < 5 else "Reboot the Pi"
 
@@ -594,6 +611,8 @@ class Apps:
                 {"label": "Terminal", "kind": "action", "do": self.h["term"]},
                 {"label": "Bluetooth", "kind": "action", "do": self.h["bt"]},
                 {"label": "System monitor", "kind": "view", "make": SysMon},
+                {"label": "AI Chat", "kind": "view", "make": self._ai_chat},
+                {"label": self._ai_label(), "kind": "action", "do": self._ai_switch},
                 {"label": "Stopwatch", "kind": "view", "make": lambda: StopwatchView(self.h["sw"])} if "sw" in self.h
                 else {"label": "Stopwatch", "kind": "action", "do": self.h["stopwatch"]},
                 {"label": "Screen off", "kind": "action", "do": self.h["sleep"]},
