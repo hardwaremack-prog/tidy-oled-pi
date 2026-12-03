@@ -206,6 +206,19 @@ While any music plays (MIDI, MP3 or Opus), a bar sits at the bottom of the remot
 
 The **play / pause, next and back buttons on a Bluetooth speaker or headphones** work too, for MIDI, MP3 and Opus (so do the media keys on a keyboard that has them). The Pi's Bluetooth turns those buttons into a small input device, and Tidy OLED listens to it. Pair and connect the speaker with **F4**. If the buttons do nothing, turn the speaker off and on again so it reconnects after Tidy OLED has started.
 
+### Sound check (if the music still cuts out)
+
+**Apps → Utilities → Sound check** looks for the usual reasons music cuts out on a Pi and shows them worst first:
+
+- **Where the sound goes:** Bluetooth, HDMI or USB.
+- **Low power or a slowed-down Pi:** what the Pi's own firmware has recorded since it started. A phone charger instead of the official 5.1 V supply is a very common cause.
+- **CPU temperature.**
+- **Wi-Fi power saving:** the Pi 400's one radio does both Wi-Fi and Bluetooth, and while Wi-Fi naps the Bluetooth sound waits.
+- **Dropouts the sound system has counted.**
+- **The size of the sound system's buffer.**
+
+**Enter** puts in the fixes it can make: Wi-Fi power saving off (kept), and a steadier buffer for the whole sound system (PipeWire's smallest buffer goes from 256 to 1024 samples, about 21 ms, set for everything, not forced on one song). **R** checks again. To undo the buffer change, delete the `50-tidy-oled-steady.conf` files under `~/.config/pipewire/`.
+
 ### If the music stutters when the Pi is busy
 
 The MP3 / Opus player (`mpv`, which the installer adds) keeps about a second of music ready ahead of time and gets first call on the CPU, like the MIDI player, so a burst of work (a game, an update, the AI) shouldn't make it run dry. If it still stutters, look at the System monitor's temperature: a Pi 400 that reaches about 80 °C slows itself down, and a heatsink or a little more air helps.
