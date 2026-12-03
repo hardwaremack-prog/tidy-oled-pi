@@ -205,6 +205,7 @@
         <button id="a-play" style="flex:2">&#9654; Play</button>
         <button id="a-next" title="Next song">&#9197;</button>
         <button id="a-stop" title="Stop">&#9632;</button>
+        <button id="a-shuf" title="Shuffle: play the songs in a random order">&#128256;</button>
       </div>
       <div class="vol"><span>Volume</span><input type="range" id="a-vol" min="0" max="100"><output id="o-avol"></output></div>
       <div class="conv" id="convbox">
@@ -634,6 +635,7 @@ function drawAudio(a) {
   $('a-play').innerHTML = a.playing && mine && !a.paused ? '&#10074;&#10074; Pause' : '&#9654; Play';
   $('a-play').disabled = !n; ['a-prev', 'a-next'].forEach(id => $(id).disabled = !(a.playing && mine));
   $('a-stop').disabled = !a.playing;
+  $('a-shuf').classList.toggle('on', !!a.shuffle); $('a-shuf').title = 'Shuffle is ' + (a.shuffle ? 'on' : 'off');
   const v = $('a-vol'); if (v !== document.activeElement && a.vol != null) { v.value = a.vol; $('o-avol').textContent = a.vol; }
   const c = a.conv, b = $('a-conv'), m = $('cmsg');
   const q = $('a-q');
@@ -659,6 +661,7 @@ function drawAudio(a) {
 }
 $('a-play').onclick = () => { const a = st && st.audio; if (a && a.playing && a.kind === mtab) ado('toggle'); else if (alist.length) ado('play', '&f=' + encodeURIComponent(alist[0].f)); };
 $('a-q').onchange = () => { $('a-q').dataset.picked = 1; };
+$('a-shuf').onclick = () => ado('shuffle', '&on=' + ((st && st.audio && st.audio.shuffle) ? 0 : 1));
 $('a-next').onclick = () => ado('next'); $('a-prev').onclick = () => ado('prev'); $('a-stop').onclick = () => ado('stop');
 $('a-conv').onclick = () => {
   const a = st && st.audio; $('cmsg').classList.remove('bad');

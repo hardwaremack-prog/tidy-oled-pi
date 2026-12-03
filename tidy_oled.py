@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.10.1"
+VERSION = "2.11"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1400,7 +1400,8 @@ def load_settings():
                dim_minutes=float(c["dim_minutes"] or 0), dim_contrast=max(0, min(255, int(c["dim_contrast"] or 30))),
                day_dim_contrast=max(0, min(255, int(c["day_dim_contrast"] or 140))),
                night=c["night"].strip().lower(), night_start=c["night_start"].strip(), night_end=c["night_end"].strip(),
-               pixel_shift=c.getboolean("pixel_shift"), shift_minutes=max(1.0, float(c["shift_minutes"] or 3)))
+               pixel_shift=c.getboolean("pixel_shift"), shift_minutes=max(1.0, float(c["shift_minutes"] or 3)),
+               shuffle=False, viz_mode=0)
     for k, v in load_state().get("settings", {}).items():   # what was changed in the remote wins
         if k in SET: SET[k] = v
 
@@ -1416,7 +1417,8 @@ def change_setting(k, v):
         elif k in ("night_start", "night_end"):
             if hm(v) is None: return False
             v = str(v).strip()
-        elif k == "pixel_shift": v = str(v).lower() in ("1", "true", "yes", "on")
+        elif k in ("pixel_shift", "shuffle"): v = str(v).lower() in ("1", "true", "yes", "on")
+        elif k == "viz_mode": v = max(0, min(20, int(v)))
         else: return False
     except ValueError:
         return False
@@ -1482,6 +1484,37 @@ def music(cmd):
         mp.play((mp.files("mp3") or mp.files("opus"))[0]); note("PLAYING: " + mp.now_name()[:20])
     else:
         note("NO MUSIC YET")
+
+
+_ASK = object()
+
+
+def shuffle(on=_ASK):
+    """shuffle() says if it's on; shuffle(None) flips it; shuffle(True / False) sets it. For MP3, Opus and MIDI,
+    and it's kept for next time."""
+    if on is _ASK: return bool(SET.get("shuffle", False))
+    if on is None: on = not SET.get("shuffle", False)
+    change_setting("shuffle", "1" if on else "0")
+    if MP3["p"]: MP3["p"].shuffle = bool(on)
+    if JB["j"]:
+        try: JB["j"].set_shuffle(bool(on))
+        except Exception: pass
+    note("SHUFFLE " + ("ON" if on else "OFF"), 1.5)
+    return bool(on)
+
+
+def now_playing():
+    mp, jb = MP3["p"], JB["j"]
+    if mp and mp.cur:
+        t = mp.info(); n = t.get("title") or os.path.splitext(os.path.basename(mp.cur))[0]
+        return ("%s - %s" % (t["artist"], n) if t.get("artist") else n) + (" (paused)" if mp.paused else "")
+    if jb and jb.playing: return jb.now_name() + (" (paused)" if jb.paused else "")
+    return ""
+
+
+def is_playing():
+    mp, jb = MP3["p"], JB["j"]
+    return bool((mp and mp.cur and mp.proc and not mp.paused) or (jb and jb.playing and not jb.paused))
 
 
 VOL = {"v": None, "at": 0.0}
@@ -1983,6 +2016,7 @@ def remote_server():
                                         "opus" if (q.get("job") or [""])[0] == "opus" else "mp3")
                     if err: return self.send(409, json.dumps({"error": err}))
                 elif do == "cancel": mp.conv.cancel()
+                elif do == "shuffle": shuffle((q.get("on") or ["1"])[0] == "1")
                 elif do == "vol":
                     try: set_volume(int(float((q.get("v") or ["50"])[0])))
                     except ValueError: return self.send(400, '{"error":"bad volume"}')
@@ -1999,7 +2033,7 @@ def remote_server():
                 if do in ("play", "toggle") and MP3["p"] and MP3["p"].cur: MP3["p"].stop()   # one at a time
                 if do == "play": j.play(name or None)
                 elif do in ("toggle", "next", "prev", "stop"): getattr(j, do)()
-                elif do == "shuffle": j.set_shuffle((q.get("on") or ["0"])[0] == "1")
+                elif do == "shuffle": shuffle((q.get("on") or ["0"])[0] == "1")      # (one shuffle for all the music)
                 elif do == "vol":
                     try: j.set_volume(int(float((q.get("v") or ["70"])[0])))
                     except ValueError: return self.send(400, '{"error":"bad volume"}')
@@ -2066,6 +2100,9 @@ def main():
     APPS["a"] = APPS_MOD.Apps({"term": hook("term", "1"), "bt": hook("bt", "1"), "stopwatch": hook("goto", P_SW),
                                "sleep": hook("sleep", True), "jukebox": lambda: JB["j"],
                                "update": menu_update, "reboot": menu_reboot, "ai": AI_MOD.AI(),
+                               "viz": {"music": lambda c: music(c), "now": now_playing, "playing": is_playing,
+                                       "shuffle": shuffle, "remember": lambda m: change_setting("viz_mode", m),
+                                       "mode": lambda: SET.get("viz_mode", 0)},
                                "sw": {"ms": lambda: ctl.sw_ms(), "run": lambda: ctl.sw_run,
                                       "toggle": lambda: stopwatch(), "reset": lambda: stopwatch(reset=True)}}, MP3["p"])
     KBD["on"] = bool(load_state().get("kbd", True))   # on unless it was switched off in the remote
@@ -2118,6 +2155,12 @@ def main():
         else: ctl.sw_start = ms(); ctl.sw_run = True
 
     load_settings()
+    if "shuffle" not in load_state().get("settings", {}) and JB["j"]:   # first time: the MIDI player's own shuffle
+        SET["shuffle"] = bool(getattr(JB["j"], "shuffle", False))
+    if MP3["p"]: MP3["p"].shuffle = bool(SET.get("shuffle"))
+    if JB["j"]:
+        try: JB["j"].set_shuffle(bool(SET.get("shuffle")))
+        except Exception: pass
     SHIFTS = [(0, 0), (1, 0), (1, 1), (0, 1)]
 
     def is_night():

@@ -18,7 +18,7 @@
 - **Watches your Pi.** It shows CPU speed against stock, power and 5V warnings, each core's load, the busiest programs, and the network. When a download or upload spikes, it jumps to the network page on its own.
 - **Gives you [a real terminal](#terminal-on-the-screen) on the little screen.** Press **Ctrl+Alt+O** for a bash shell, then `top`, `nano`, whatever you like. **Esc** leaves.
 - **Has [12 games](#games).** Snake, Blocks, Bricks, Missile Command, Minesweeper, 2048, Paradrop, Deep Drill, StuntCopter, Checkers, Chess and a Doodle pad. Play them with the Pi's keyboard and mouse, and each keeps its high score. **Ctrl+Alt+G**.
-- **Plays [music while you play](#music-while-you-play-midi).** MIDI, MP3 and Opus play one after another. It can shrink MP3s to Opus at about 1/8 the size, keeping the tags and album art. Play / pause and next work from **F6 / F7** in games, **Ctrl+Alt+M / N** anywhere, and your **Bluetooth speaker's buttons**.
+- **Plays [music while you play](#music-while-you-play-midi).** MIDI, MP3 and Opus play one after another or shuffled, with [six visualizers](#shuffle-and-the-visualizer) like The Shelf's. It can shrink MP3s to Opus at about 1/8 the size, keeping the tags and album art. Play / pause and next work from **F6 / F7** in games, **Ctrl+Alt+M / N** anywhere, and your **Bluetooth speaker's buttons**.
 - **Runs [an AI chat](#apps-menu-ctrlalta) offline.** It uses the small AI that runs on the Pi itself, the same one as the RPi Task Manager, and nothing you type leaves the Pi. When you need the memory, switch it off from the same menu.
 - **Puts [handy tools](#apps-menu-ctrlalta) a key away.** **Ctrl+Alt+A** opens the System monitor (with a face that sweats when it's hot), a keyboard stopwatch, Bluetooth pairing (**F4**), screen off, Check for updates and Reboot.
 - **Shows [boot and shutdown](#boot-and-shutdown-on-the-screen) on the screen.** You can watch every service start and stop, and it says *Safe to switch off* at the end.
@@ -187,6 +187,12 @@ Small still sounds good on speakers and headphones; pick Good or Best if you lis
 - MP3s that already have an Opus copy are skipped (or, with the box ticked, just tidied away).
 - **Make the Opus files smaller** (in the OPUS view) re-squeezes Opus files that are bigger than the size you picked, for example ones made at a bigger size before. Each one is only replaced if the new file is smaller and plays for the same length.
 - It uses `ffmpeg`, which the installer adds. The size it starts on is `opus_bitrate` under `[mp3]` in `/etc/tidy-oled.ini`.
+
+### Shuffle and the visualizer
+
+**Shuffle** plays the songs in a random order (and **back** goes to the one you just heard). It's one switch for MP3, Opus and MIDI, kept for next time: the 🔀 button in the remote's music box, **Shuffle: ON / OFF** at the top of the MP3, OPUS and MIDI folders, or **S** in the visualizer.
+
+**Visualizer** (Apps → Visualizer, or the top of any music folder) has the same six looks as The Shelf's: **bars** (with falling caps), **mirror**, **radial**, **kaleidoscope**, **starfield** and **scope**, moving to whatever the Pi is playing: MP3, Opus, MIDI, even a YouTube video in the browser. The song slides along the yellow strip. **Up / Down** changes the look (it remembers your favorite), **Space** play / pause, **Left / Right** last / next song, **S** shuffle, **Esc** back. It only listens to the sound while it's open.
 
 ### Now playing bar and Bluetooth speaker buttons
 

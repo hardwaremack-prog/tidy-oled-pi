@@ -1,5 +1,5 @@
 # Tidy OLED apps menu (Ctrl+Alt+A): folders of Games, Utilities, MP3, MIDI and Pictures (the Doodle drawings).
-import base64, os, re, sys, signal, shutil, struct, subprocess, threading, time, zlib
+import base64, os, random, re, sys, signal, shutil, struct, subprocess, threading, time, zlib
 
 MP3_EXTS = (".mp3",)
 
@@ -31,7 +31,7 @@ class Mp3Player:
     def __init__(self, folder="~/Music"):
         self.folder = os.path.expanduser(folder); self.proc = None; self.cur = None; self.paused = False
         self.list = []; self.lock = threading.RLock(); self.err = ""; self.on_start = None
-        self._cache = {}; self.conv = Converter(self)
+        self._cache = {}; self.conv = Converter(self); self.shuffle = False; self.history = []
         threading.Thread(target=self._loop, daemon=True).start()
 
     def files(self, kind="mp3"):
@@ -61,8 +61,9 @@ class Mp3Player:
         if shutil.which("cvlc"): return ["cvlc", "--play-and-exit", "--quiet", path]
         return None
 
-    def play(self, path):
+    def play(self, path, remember=True):
         with self.lock:
+            if remember and self.cur and self.cur != path: self.history = (self.history + [self.cur])[-50:]
             self._kill(); c = self.cmd(path)
             if not c:
                 self.err = "install ffmpeg to play Opus" if not path.lower().endswith(".mp3") else "install mpg123 to play MP3s"
@@ -89,6 +90,13 @@ class Mp3Player:
             if not self.cur: return
             fs = self.files(kind_of(self.cur) or "mp3")
             if not fs: return
+            if self.shuffle and step < 0 and self.history:          # back, in shuffle: the song before
+                p = self.history.pop()
+                if p in fs: return self.play(p, remember=False)
+            if self.shuffle and step > 0 and len(fs) > 1:          # a random one (not one of the last few)
+                recent = set(self.history[-min(len(fs) - 1, 20):]) | {self.cur}
+                pick = random.choice([f for f in fs if f not in recent] or [f for f in fs if f != self.cur])
+                return self.play(pick)
             i = fs.index(self.cur) if self.cur in fs else -1
             self.play(fs[(i + step) % len(fs)])
 
@@ -136,7 +144,7 @@ class Mp3Player:
     def state(self):
         return {"cur": self.rel(self.cur) if self.cur else None, "tags": self.info(), "kind": kind_of(self.cur) if self.cur else None,
                 "name": short(os.path.splitext(os.path.basename(self.cur))[0], 60) if self.cur else "", "paused": self.paused,
-                "playing": bool(self.cur and self.proc), "err": self.err, "folder": self.folder,
+                "playing": bool(self.cur and self.proc), "err": self.err, "folder": self.folder, "shuffle": self.shuffle,
                 "mp3s": len(self.files("mp3")), "opus": len(self.files("opus")),
                 "can_play_opus": bool(shutil.which("ffplay") or shutil.which("mpv") or shutil.which("cvlc")),
                 "can_convert": bool(shutil.which("ffmpeg")), "conv": self.conv.state()}
@@ -620,7 +628,8 @@ class Apps:
                 {"label": "MP3", "kind": "folder", "open": self.mp3_list},
                 {"label": "OPUS", "kind": "folder", "open": self.opus_list},
                 {"label": "MIDI", "kind": "folder", "open": self.midi_list},
-                {"label": "Pictures", "kind": "folder", "open": self.pictures}]
+                {"label": "Pictures", "kind": "folder", "open": self.pictures},
+                {"label": "Visualizer", "kind": "view", "make": self._viz}]
 
     def games(self):
         import games
@@ -645,7 +654,7 @@ class Apps:
 
     def mp3_list(self, kind="mp3"):
         fs = self.mp3.files(kind)
-        items = []
+        items = self._music_top()
         if self.mp3.cur:
             items.append({"label": "Resume" if self.mp3.paused else "Pause", "kind": "action", "do": self._mp3_toggle})
             items.append({"label": "Stop", "kind": "action", "do": self._mp3_stop})
@@ -661,13 +670,23 @@ class Apps:
         if jb and jb.playing: jb.stop()                # one at a time
         self.mp3.play(p)
 
+    def _music_top(self):                              # the first two lines of every music folder
+        if "viz" not in self.h: return []
+        return [{"label": "Visualizer", "kind": "view", "make": self._viz},
+                {"label": "Shuffle: " + ("ON" if self.h["viz"]["shuffle"]() else "OFF"), "kind": "action",
+                 "do": lambda: self.h["viz"]["shuffle"](None)}]
+
+    def _viz(self):
+        from viz import Visualizer
+        return Visualizer(self.h["viz"])
+
     def _mp3_toggle(self): self.mp3.toggle()
     def _mp3_stop(self): self.mp3.stop()
 
     def midi_list(self):
         jb = self.h["jukebox"]()
         if not jb: return [{"label": "(the MIDI player isn't running)", "kind": "note"}]
-        items = []
+        items = self._music_top()
         if jb.playing:
             items.append({"label": "Resume" if jb.paused else "Pause", "kind": "action", "do": jb.toggle})
             items.append({"label": "Stop", "kind": "action", "do": jb.stop})

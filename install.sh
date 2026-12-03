@@ -20,7 +20,7 @@ echo "== Installing what it needs"
 APT="apt-get -o DPkg::Lock::Timeout=300"
 if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; then echo "   (waiting for another install / update to finish...)"; fi
 $APT update -qq || true
-$APT install -y i2c-tools python3-smbus2 python3-gpiozero python3-evdev python3-pyte playerctl mpg123 mpv ffmpeg python3-mutagen || \
+$APT install -y i2c-tools python3-smbus2 python3-gpiozero python3-evdev python3-pyte playerctl mpg123 mpv ffmpeg python3-mutagen python3-numpy pulseaudio-utils || \
   { $APT install -y i2c-tools python3-pip python3-gpiozero python3-evdev playerctl; pip3 install --break-system-packages smbus2 pyte mutagen; }
 
 # the MIDI jukebox in the remote: FluidSynth and a General MIDI sound font (on its own, so the rest still installs)
@@ -30,7 +30,7 @@ systemctl --global disable fluidsynth.service >/dev/null 2>&1 || true
 
 echo "== Copying to /opt/tidy-oled"
 mkdir -p /opt/tidy-oled
-cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/games2.py" "$SRC/gamekit.py" "$SRC/intro.py" "$SRC/apps.py" "$SRC/sysview.py" "$SRC/btview.py" "$SRC/midi.py" "$SRC/aichat.py" "$SRC/wifi.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" "$SRC/tidy-oled-apps.sh" "$SRC/tidy-oled-apps.svg" /opt/tidy-oled/
+cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/games2.py" "$SRC/gamekit.py" "$SRC/intro.py" "$SRC/apps.py" "$SRC/sysview.py" "$SRC/btview.py" "$SRC/midi.py" "$SRC/aichat.py" "$SRC/wifi.py" "$SRC/viz.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" "$SRC/tidy-oled-apps.sh" "$SRC/tidy-oled-apps.svg" /opt/tidy-oled/
 chmod +x /opt/tidy-oled/tidy-oled-remote.sh /opt/tidy-oled/tidy-oled-apps.sh
 [ -f /etc/tidy-oled.ini ] || cp "$SRC/tidy-oled.ini" /etc/tidy-oled.ini
 sed -i 's/^contrast = 207$/contrast = 255/' /etc/tidy-oled.ini     # (the old default brightness: up to full)
