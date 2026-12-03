@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.10"
+VERSION = "2.10.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 

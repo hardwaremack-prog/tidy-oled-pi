@@ -53,7 +53,9 @@ class Mp3Player:
     def cmd(self, path):
         # every player gets a big cushion of decoded sound (about a second), so a burst of CPU from a game, a build or
         # the AI doesn't make it run dry and stutter
-        if shutil.which("mpv"): return ["mpv", "--no-video", "--really-quiet", "--audio-buffer=1", "--cache=yes", path]
+        if shutil.which("mpv"):
+            return ["mpv", "--no-video", "--really-quiet", "--no-terminal", "--audio-buffer=1", "--cache=yes",
+                    "--audio-stream-silence=no", "--video-sync=audio", path]
         if path.lower().endswith(".mp3") and shutil.which("mpg123"): return ["mpg123", "-q", "-b", "1024", path]
         if shutil.which("ffplay"): return ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", path]
         if shutil.which("cvlc"): return ["cvlc", "--play-and-exit", "--quiet", path]
@@ -67,9 +69,10 @@ class Mp3Player:
                 return
             self.list = self.files(kind_of(path) or "mp3")
             try:
-                env = dict(os.environ, PULSE_LATENCY_MSEC="250", PIPEWIRE_LATENCY="8192/48000")  # bigger sound buffers
+                # (no forced PipeWire / Pulse latency: a huge one makes PipeWire keep re-timing the stream, and the
+                # music speeds up and slows down, worst on Bluetooth; mpv's own 1 s cushion is enough)
                 self.proc = subprocess.Popen(c, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                             start_new_session=True, env=env, preexec_fn=first_on_cpu)
+                                             start_new_session=True, preexec_fn=first_on_cpu)
                 self.cur = path; self.paused = False; self.err = ""
                 if self.on_start: self.on_start()
             except OSError as e:
