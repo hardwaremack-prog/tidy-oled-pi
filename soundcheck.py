@@ -46,6 +46,13 @@ def wifi_powersave():
     return None
 
 
+def wifi_ghz():
+    """2.4 or 5 (the band the Wi-Fi is on), or None when it isn't connected."""
+    m = re.search(r"freq:\s*(\d+)", _run("iw", "dev", "wlan0", "link"))
+    if not m: return None
+    return 5 if int(m.group(1)) >= 4900 else 2.4
+
+
 def xruns():
     """Dropouts PipeWire has counted for the sound players (pw-top's ERR column), or None if it can't say."""
     if not shutil.which("pw-top"): return None
@@ -86,8 +93,11 @@ class SoundCheck:
                 L.append(("! The Pi slowed itself", True)); L.append(("  (heat or low power)", True))
         c = temp()
         if c is not None: L.append(("CPU %d C%s" % (c, "  (hot!)" if c >= 75 else ""), c >= 75))
-        ps = wifi_powersave()
-        if kind == "bluetooth" and ps:
+        ps = wifi_powersave(); band = wifi_ghz()
+        if band: L.append(("Wi-Fi on %s GHz%s" % (band, ": good" if band == 5 else ""), False))
+        if kind == "bluetooth" and band == 2.4:              # 2.4 GHz Wi-Fi shares the airwaves with Bluetooth
+            L.append(("! 2.4GHz Wi-Fi + Bluetooth", True)); L.append(("  share the air: use 5GHz", True))
+        if kind == "bluetooth" and ps and band != 5:
             L.append(("! Wi-Fi power save is on", True)); fixes.append("wifi")
         elif ps is False: L.append(("Wi-Fi power save: off", False))
         x = xruns()
