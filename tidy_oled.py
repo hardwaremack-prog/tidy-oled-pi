@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.9.7"
+VERSION = "2.10"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1712,6 +1712,7 @@ def kbd_loop():
                         elif ev.value in (1, 2):
                             if ev.code in (E.KEY_ENTER, E.KEY_KPENTER): KEYS.char("\r")
                             elif ev.code == E.KEY_BACKSPACE: KEYS.char("\b")
+                            elif ev.code == E.KEY_TAB: KEYS.char("\t")
                             elif ev.code in table and not ctrl and not alt:
                                 lo, hi = table[ev.code]; ch = hi if shift else lo
                                 if caps and lo.isalpha(): ch = lo if shift else hi

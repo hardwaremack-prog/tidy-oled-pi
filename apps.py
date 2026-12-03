@@ -581,6 +581,12 @@ class Apps:
     def __init__(self, hooks, mp3):
         self.h = hooks; self.mp3 = mp3; self.reboot_ask = 0
 
+    def _wifi(self):
+        from wifi import WifiView
+        if not hasattr(self, "_wf"):
+            import wifi; self._wf = wifi.Wifi()              # (one, so the list is still there next time)
+        return WifiView(self._wf)
+
     def _ai_chat(self):
         from aichat import AIChat
         return AIChat(self.h["ai"])
@@ -622,6 +628,7 @@ class Apps:
                 {"label": "Terminal", "kind": "action", "do": self.h["term"]},
                 {"label": "Bluetooth", "kind": "action", "do": self.h["bt"]},
                 {"label": "System monitor", "kind": "view", "make": SysMon},
+                {"label": "Wi-Fi", "kind": "view", "make": self._wifi},
                 {"label": "AI Chat", "kind": "view", "make": self._ai_chat},
                 {"label": self._ai_label(), "kind": "action", "do": self._ai_switch},
                 {"label": "Stopwatch", "kind": "view", "make": lambda: StopwatchView(self.h["sw"])} if "sw" in self.h

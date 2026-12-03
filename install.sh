@@ -30,15 +30,25 @@ systemctl --global disable fluidsynth.service >/dev/null 2>&1 || true
 
 echo "== Copying to /opt/tidy-oled"
 mkdir -p /opt/tidy-oled
-cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/games2.py" "$SRC/gamekit.py" "$SRC/intro.py" "$SRC/apps.py" "$SRC/sysview.py" "$SRC/btview.py" "$SRC/midi.py" "$SRC/aichat.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" "$SRC/tidy-oled-apps.sh" "$SRC/tidy-oled-apps.svg" /opt/tidy-oled/
+cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/games2.py" "$SRC/gamekit.py" "$SRC/intro.py" "$SRC/apps.py" "$SRC/sysview.py" "$SRC/btview.py" "$SRC/midi.py" "$SRC/aichat.py" "$SRC/wifi.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" "$SRC/tidy-oled-apps.sh" "$SRC/tidy-oled-apps.svg" /opt/tidy-oled/
 chmod +x /opt/tidy-oled/tidy-oled-remote.sh /opt/tidy-oled/tidy-oled-apps.sh
 [ -f /etc/tidy-oled.ini ] || cp "$SRC/tidy-oled.ini" /etc/tidy-oled.ini
 sed -i 's/^contrast = 207$/contrast = 255/' /etc/tidy-oled.ini     # (the old default brightness: up to full)
-usermod -aG i2c,gpio,video,input,systemd-journal,bluetooth "$RUN_USER" || true
+usermod -aG i2c,gpio,video,input,systemd-journal,bluetooth,netdev "$RUN_USER" || true
 
 # the remote's Update button: Tidy OLED may run the updater (and only that) as root
 install -m 755 -o root -g root "$SRC/tidy-oled-update" /usr/local/sbin/tidy-oled-update
 # the only things Tidy OLED may do as root: run its own updater, reboot, and switch the local AI on / off (Utilities)
+# Wi-Fi (Apps > Utilities > Wi-Fi): Tidy OLED runs outside the desktop session, so let it ask NetworkManager the
+# same things the desktop's Wi-Fi icon can (look for networks, join one). Only for this one user.
+mkdir -p /etc/polkit-1/rules.d
+cat > /etc/polkit-1/rules.d/50-tidy-oled-wifi.rules <<RULES
+polkit.addRule(function(action, subject) {
+    if (subject.user == "$RUN_USER" && action.id.indexOf("org.freedesktop.NetworkManager.") == 0) {
+        return polkit.Result.YES;
+    }
+});
+RULES
 echo "$RUN_USER ALL=(root) NOPASSWD: /usr/local/sbin/tidy-oled-update, /usr/bin/systemctl reboot, /usr/bin/systemctl enable --now ollama, /usr/bin/systemctl disable --now ollama" > /tmp/tidy-oled.sudoers
 if visudo -cf /tmp/tidy-oled.sudoers >/dev/null; then
   install -m 440 -o root -g root /tmp/tidy-oled.sudoers /etc/sudoers.d/tidy-oled
@@ -55,7 +65,7 @@ Before=basic.target
 
 [Service]
 User=$RUN_USER
-SupplementaryGroups=i2c gpio video input systemd-journal bluetooth
+SupplementaryGroups=i2c gpio video input systemd-journal bluetooth netdev
 Environment=XDG_RUNTIME_DIR=/run/user/$RUN_UID
 # the MIDI, MP3 and Opus players may run at real-time priority, so a busy moment doesn't make the music stutter
 LimitRTPRIO=60
