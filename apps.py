@@ -18,6 +18,14 @@ def kind_of(path):
     return next((k for k, ex in KINDS.items() if e in ex), None)
 
 
+def first_on_cpu():
+    """The music player goes first when the CPU is busy (real-time, as the MIDI player does; else a better nice)."""
+    try: os.sched_setscheduler(0, os.SCHED_RR, os.sched_param(40))
+    except (OSError, AttributeError):
+        try: os.nice(-5)
+        except OSError: pass
+
+
 class Mp3Player:
     """Plays the MP3s and Opus files in the Music folder (and its sub-folders), one after another."""
     def __init__(self, folder="~/Music"):
@@ -43,9 +51,11 @@ class Mp3Player:
     def forget(self): self._cache = {}
 
     def cmd(self, path):
-        if path.lower().endswith(".mp3") and shutil.which("mpg123"): return ["mpg123", "-q", path]
+        # every player gets a big cushion of decoded sound (about a second), so a burst of CPU from a game, a build or
+        # the AI doesn't make it run dry and stutter
+        if shutil.which("mpv"): return ["mpv", "--no-video", "--really-quiet", "--audio-buffer=1", "--cache=yes", path]
+        if path.lower().endswith(".mp3") and shutil.which("mpg123"): return ["mpg123", "-q", "-b", "1024", path]
         if shutil.which("ffplay"): return ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", path]
-        if shutil.which("mpv"): return ["mpv", "--no-video", "--really-quiet", path]
         if shutil.which("cvlc"): return ["cvlc", "--play-and-exit", "--quiet", path]
         return None
 
@@ -57,8 +67,9 @@ class Mp3Player:
                 return
             self.list = self.files(kind_of(path) or "mp3")
             try:
+                env = dict(os.environ, PULSE_LATENCY_MSEC="250", PIPEWIRE_LATENCY="8192/48000")  # bigger sound buffers
                 self.proc = subprocess.Popen(c, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                             start_new_session=True)
+                                             start_new_session=True, env=env, preexec_fn=first_on_cpu)
                 self.cur = path; self.paused = False; self.err = ""
                 if self.on_start: self.on_start()
             except OSError as e:

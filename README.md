@@ -193,6 +193,10 @@ While any music plays (MIDI, MP3 or Opus), a bar sits at the bottom of the remot
 
 The **play / pause, next and back buttons on a Bluetooth speaker or headphones** work too, for MIDI, MP3 and Opus (so do the media keys on a keyboard that has them). The Pi's Bluetooth turns those buttons into a small input device, and Tidy OLED listens to it. Pair and connect the speaker with **F4**. If the buttons do nothing, turn the speaker off and on again so it reconnects after Tidy OLED has started.
 
+### If the music stutters when the Pi is busy
+
+The MP3 / Opus player (`mpv`, which the installer adds) keeps about a second of music ready ahead of time and gets first call on the CPU, like the MIDI player, so a burst of work (a game, an update, the AI) shouldn't make it run dry. If it still stutters, look at the System monitor's temperature: a Pi 400 that reaches about 80 °C slows itself down, and a heatsink or a little more air helps.
+
 ### If the music stutters when you move the mouse
 
 - **Bluetooth mouse + Bluetooth speaker:** the Pi 400 has one small radio for Bluetooth *and* Wi-Fi. A Bluetooth mouse sends its position many times a second, and the speaker's music has to squeeze in between, so moving the mouse makes it skip. Use a USB mouse (or a mouse with its own USB dongle), and if you can, use Ethernet instead of Wi-Fi: that frees up the radio for the speaker.

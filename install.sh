@@ -20,7 +20,7 @@ echo "== Installing what it needs"
 APT="apt-get -o DPkg::Lock::Timeout=300"
 if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; then echo "   (waiting for another install / update to finish...)"; fi
 $APT update -qq || true
-$APT install -y i2c-tools python3-smbus2 python3-gpiozero python3-evdev python3-pyte playerctl mpg123 ffmpeg python3-mutagen || \
+$APT install -y i2c-tools python3-smbus2 python3-gpiozero python3-evdev python3-pyte playerctl mpg123 mpv ffmpeg python3-mutagen || \
   { $APT install -y i2c-tools python3-pip python3-gpiozero python3-evdev playerctl; pip3 install --break-system-packages smbus2 pyte mutagen; }
 
 # the MIDI jukebox in the remote: FluidSynth and a General MIDI sound font (on its own, so the rest still installs)
@@ -57,7 +57,7 @@ Before=basic.target
 User=$RUN_USER
 SupplementaryGroups=i2c gpio video input systemd-journal bluetooth
 Environment=XDG_RUNTIME_DIR=/run/user/$RUN_UID
-# the MIDI player may run its sound at real-time priority, so a busy moment doesn't make the music stutter
+# the MIDI, MP3 and Opus players may run at real-time priority, so a busy moment doesn't make the music stutter
 LimitRTPRIO=60
 LimitNICE=-5
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$RUN_UID/bus
