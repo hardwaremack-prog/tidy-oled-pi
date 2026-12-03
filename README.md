@@ -12,6 +12,10 @@
 
 <p align="center"><i>Weather · news · the sunlit earth · network bursts · a real terminal · Missile Command · offline AI chat · system monitor</i></p>
 
+![The music visualizer's six looks](docs/visualizer.png)
+
+<p align="center"><i>The music visualizer: bars · mirror · radial · kaleidoscope · starfield · scope, moving to whatever the Pi plays</i></p>
+
 ## What it does
 
 - **Keeps you in the know.** Pages turn on their own: [weather and the last 4 days of temperatures](#the-pages), news headlines, a big clock, world times, the sunlit earth, today's affirmation and new messages from The Shelf.
@@ -20,7 +24,7 @@
 - **Has [12 games](#games).** Snake, Blocks, Bricks, Missile Command, Minesweeper, 2048, Paradrop, Deep Drill, StuntCopter, Checkers, Chess and a Doodle pad. Play them with the Pi's keyboard and mouse, and each keeps its high score. **Ctrl+Alt+G**.
 - **Plays [music while you play](#music-while-you-play-midi).** MIDI, MP3 and Opus play one after another or shuffled, with [six visualizers](#shuffle-and-the-visualizer) like The Shelf's. It can shrink MP3s to Opus at about 1/8 the size, keeping the tags and album art. Play / pause and next work from **F6 / F7** in games, **Ctrl+Alt+M / N** anywhere, and your **Bluetooth speaker's buttons**.
 - **Runs [an AI chat](#apps-menu-ctrlalta) offline.** It uses the small AI that runs on the Pi itself, the same one as the RPi Task Manager, and nothing you type leaves the Pi. When you need the memory, switch it off from the same menu.
-- **Puts [handy tools](#apps-menu-ctrlalta) a key away.** **Ctrl+Alt+A** opens the System monitor (with a face that sweats when it's hot), a keyboard stopwatch, Bluetooth pairing (**F4**), screen off, Check for updates and Reboot.
+- **Puts [handy tools](#apps-menu-ctrlalta) a key away.** **Ctrl+Alt+A** opens Wi-Fi (join a network and type its password right on the Pi's keyboard), the System monitor (with a face that sweats when it's hot), a keyboard stopwatch, Bluetooth pairing (**F4**), screen off, Check for updates and Reboot.
 - **Shows [boot and shutdown](#boot-and-shutdown-on-the-screen) on the screen.** You can watch every service start and stop, and it says *Safe to switch off* at the end.
 - **Has [a remote](#tidy-oled-remote-the-desktop-icon) on the desktop.** It shows a live mirror of the screen, buttons for everything, a music box with album art, the games pad and the settings.
 - **Is kind to the screen.** It dims when idle, uses a night mode, and moves the picture a pixel now and then so nothing burns in.
@@ -88,7 +92,7 @@ Go by the labels printed on your screen, not the order in the drawing: some scre
 **Ctrl+Alt+A** opens the **APPS** menu on the screen. So do the **Tidy OLED Apps** icon on the desktop and the remote's **Apps** button. It has five folders:
 
 - **Games:** all the games, with your best scores.
-- **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, Stopwatch, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
+- **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, **Wi-Fi**, **AI Chat**, AI on / off, Stopwatch, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
   - **System monitor:** CPU, temperature, RAM and disk as bars, a graph of the last 40 seconds of CPU, and a little face that smiles when the Pi is calm, puffs when it's busy and sweats when it's hot. The yellow strip shows network up / down, the CPU clock and how long it's been on. Esc goes back.
   - **Wi-Fi:** the networks around you, strongest first, with signal bars and a lock on the ones that need a password (the one you're on is at the top, with your address). **Up / Down** and **Enter** to join; if it needs a password and isn't saved yet, type it (**Tab** shows / hides it) and press **Enter**. **R** looks again, **Esc** goes back. It uses NetworkManager, like the desktop's Wi-Fi icon, and the password goes straight to it (it's never shown in a command line).
   - **AI Chat:** a chat with the small AI that runs on the Pi itself: the same one as the **RPi Task Manager's F5 AI** (Ollama, and the model you picked there). Nothing you type leaves the Pi. Type your question and press **Enter**; the answer streams in, kept short to suit the little screen. **Up / Down** scroll, **Esc** stops an answer (or goes back), and typing **/new** starts a new chat. The top line shows the model and how much memory the AI is using.
@@ -191,6 +195,8 @@ Small still sounds good on speakers and headphones; pick Good or Best if you lis
 ### Shuffle and the visualizer
 
 **Shuffle** plays the songs in a random order (and **back** goes to the one you just heard). It's one switch for MP3, Opus and MIDI, kept for next time: the 🔀 button in the remote's music box, **Shuffle: ON / OFF** at the top of the MP3, OPUS and MIDI folders, or **S** in the visualizer.
+
+![The six visualizer looks: bars, mirror, radial, kaleidoscope, starfield and scope](docs/visualizer.png)
 
 **Visualizer** (Apps → Visualizer, or the top of any music folder) has the same six looks as The Shelf's: **bars** (with falling caps), **mirror**, **radial**, **kaleidoscope**, **starfield** and **scope**, moving to whatever the Pi is playing: MP3, Opus, MIDI, even a YouTube video in the browser. The song slides along the yellow strip. **Up / Down** changes the look (it remembers your favorite), **Space** play / pause, **Left / Right** last / next song, **S** shuffle, **Esc** back. It only listens to the sound while it's open.
 
