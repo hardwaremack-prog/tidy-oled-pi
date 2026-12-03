@@ -54,8 +54,9 @@ class Mp3Player:
         # every player gets a big cushion of decoded sound (about a second), so a burst of CPU from a game, a build or
         # the AI doesn't make it run dry and stutter
         if shutil.which("mpv"):
-            return ["mpv", "--no-video", "--really-quiet", "--no-terminal", "--audio-buffer=1", "--cache=yes",
-                    "--audio-stream-silence=no", "--video-sync=audio", path]
+            # the whole song is read into memory first (no waiting on the SD card mid-song), 2 s of sound ready ahead
+            return ["mpv", "--no-video", "--really-quiet", "--no-terminal", "--audio-buffer=2", "--cache=yes",
+                    "--demuxer-max-bytes=64MiB", "--demuxer-readahead-secs=600", "--audio-stream-silence=no", path]
         if path.lower().endswith(".mp3") and shutil.which("mpg123"): return ["mpg123", "-q", "-b", "1024", path]
         if shutil.which("ffplay"): return ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", path]
         if shutil.which("cvlc"): return ["cvlc", "--play-and-exit", "--quiet", path]

@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.13"
+VERSION = "2.14"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -62,7 +62,7 @@ CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "f
                "pages": {"skip": ""},
                "remote": {"port": "8099", "listen": "127.0.0.1"},
                "midi": {"folder": "~/Music/MIDI", "soundfont": ""},
-               "mp3": {"folder": "~/Music", "opus_bitrate": "32k"},
+               "mp3": {"folder": "~/Music", "opus_bitrate": "32k", "full_speed_cpu": "yes"},
                "power": {"sensor": "auto", "shunt_ohms": "0.1"},
                "update": {"repo": "https://github.com/hardwaremack-prog/tidy-oled-pi", "branch": "main"},
                "care": {"pixel_shift": "yes", "shift_minutes": "3", "dim_minutes": "5", "dim_contrast": "30", "day_dim_contrast": "140",
@@ -543,6 +543,24 @@ def read_procs():
 
 
 
+CPUFAST = {"on": False, "quiet": 0}
+
+
+def cpu_for_music(n):
+    """While music plays the CPU stays at full speed (so it's never slow to fill the sound buffer); 30 s after the
+    music stops it goes back to how it was. Off with full_speed_cpu = no under [mp3]."""
+    if CFG["mp3"].get("full_speed_cpu", "yes").strip().lower() in ("no", "0", "false", "off"): return
+    playing = is_playing()
+    CPUFAST["quiet"] = 0 if playing else CPUFAST["quiet"] + 1
+    want = playing or (CPUFAST["on"] and CPUFAST["quiet"] < 30)
+    if want != CPUFAST["on"] and os.path.exists("/usr/local/sbin/tidy-oled-cpu"):
+        try:
+            r = subprocess.run(["sudo", "-n", "/usr/local/sbin/tidy-oled-cpu", "fast" if want else "normal"],
+                               capture_output=True, timeout=10)
+            if r.returncode == 0: CPUFAST["on"] = want
+        except Exception: pass
+
+
 def sys_loop():                                       # once a second: this Pi
     global _cpu_prev
     S.model = model_name()
@@ -604,6 +622,7 @@ def sys_loop():                                       # once a second: this Pi
                 if not song and MP3["p"]:
                     song = MP3["p"].now_name()                 # the MP3 player
                 S.song = song
+            cpu_for_music(n)
             if n % 10 == 0 and time.time() - VOL["at"] > 8:   # the Pi's volume, for the remote's slider
                 VOL["v"] = get_volume(); VOL["at"] = time.time()
             if n % 15 == 0:                           # new messages on The Shelf, if it runs here

@@ -38,7 +38,8 @@ usermod -aG i2c,gpio,video,input,systemd-journal,bluetooth,netdev "$RUN_USER" ||
 
 # the remote's Update button: Tidy OLED may run the updater (and only that) as root
 install -m 755 -o root -g root "$SRC/tidy-oled-update" /usr/local/sbin/tidy-oled-update
-# the only things Tidy OLED may do as root: run its own updater, reboot, and switch the local AI on / off (Utilities)
+install -m 755 -o root -g root "$SRC/tidy-oled-cpu" /usr/local/sbin/tidy-oled-cpu
+# the only things Tidy OLED may do as root: run its own updater, reboot, switch the local AI on / off (Utilities), and hold the CPU at full speed while music plays
 # Wi-Fi (Apps > Utilities > Wi-Fi): Tidy OLED runs outside the desktop session, so let it ask NetworkManager the
 # same things the desktop's Wi-Fi icon can (look for networks, join one). Only for this one user.
 mkdir -p /etc/polkit-1/rules.d
@@ -49,7 +50,7 @@ polkit.addRule(function(action, subject) {
     }
 });
 RULES
-echo "$RUN_USER ALL=(root) NOPASSWD: /usr/local/sbin/tidy-oled-update, /usr/bin/systemctl reboot, /usr/bin/systemctl enable --now ollama, /usr/bin/systemctl disable --now ollama" > /tmp/tidy-oled.sudoers
+echo "$RUN_USER ALL=(root) NOPASSWD: /usr/local/sbin/tidy-oled-update, /usr/local/sbin/tidy-oled-cpu, /usr/bin/systemctl reboot, /usr/bin/systemctl enable --now ollama, /usr/bin/systemctl disable --now ollama" > /tmp/tidy-oled.sudoers
 if visudo -cf /tmp/tidy-oled.sudoers >/dev/null; then
   install -m 440 -o root -g root /tmp/tidy-oled.sudoers /etc/sudoers.d/tidy-oled
 fi

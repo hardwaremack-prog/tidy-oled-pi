@@ -221,7 +221,14 @@ The **play / pause, next and back buttons on a Bluetooth speaker or headphones**
 
 ### If the music stutters when the Pi is busy
 
-The MP3 / Opus player (`mpv`, which the installer adds) keeps about a second of music ready ahead of time and gets first call on the CPU, like the MIDI player, so a burst of work (a game, an update, the AI) shouldn't make it run dry. If it still stutters, look at the System monitor's temperature: a Pi 400 that reaches about 80 °C slows itself down, and a heatsink or a little more air helps.
+What Tidy OLED does for smooth MP3 / Opus:
+
+- **The whole song is read into memory first**, so the music never waits on the SD card mid-song, and `mpv` keeps 2 seconds of sound ready ahead.
+- **The player gets first call on the CPU**, like the MIDI player.
+- **The CPU stays at full speed while music plays.** Normally the Pi drops to its slowest speed between bursts of work, and can be a moment late speeding up again, which an overclocked Pi does in bigger jumps. It goes back to normal 30 seconds after the music stops. Turn this off with `full_speed_cpu = no` under `[mp3]` in `/etc/tidy-oled.ini`.
+- **Sound check's Enter fix** gives the whole sound system a steadier buffer, and lets 44.1 kHz songs (nearly all MP3s) play at 44.1 kHz without being converted on the way.
+
+If it still stutters, look at the System monitor's temperature. A Pi 400 that reaches about 80 °C slows itself down; an overclock makes that come sooner.
 
 ### If the music stutters when you move the mouse
 

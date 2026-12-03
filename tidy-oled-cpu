@@ -1,0 +1,16 @@
+#!/bin/sh
+# Tidy OLED: keep the CPU at full speed while music plays ("fast"), and give it back afterwards ("normal").
+# A CPU that keeps dropping to its slowest speed between bursts can be late filling the sound buffer.
+# The only thing it does: set the CPU frequency governor.
+case "$1" in
+  fast)   g=performance ;;
+  normal) g=$(cat /var/lib/tidy-oled-governor 2>/dev/null || echo ondemand) ;;
+  *) echo "usage: tidy-oled-cpu fast|normal" >&2; exit 2 ;;
+esac
+for f in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
+  [ -w "$f" ] || continue
+  if [ "$1" = fast ] && [ ! -f /var/lib/tidy-oled-governor ]; then cat "$f" > /var/lib/tidy-oled-governor; fi
+  echo "$g" > "$f" 2>/dev/null || echo ondemand > "$f"
+done
+[ "$1" = normal ] && rm -f /var/lib/tidy-oled-governor
+exit 0

@@ -5,7 +5,8 @@ systemctl disable --now tidy-oled 2>/dev/null
 rm -f /etc/systemd/system/tidy-oled.service
 systemctl daemon-reload
 rm -rf /opt/tidy-oled
-rm -f /usr/local/sbin/tidy-oled-update /etc/sudoers.d/tidy-oled /etc/polkit-1/rules.d/50-tidy-oled-wifi.rules
+/usr/local/sbin/tidy-oled-cpu normal 2>/dev/null || true
+rm -f /usr/local/sbin/tidy-oled-update /usr/local/sbin/tidy-oled-cpu /etc/sudoers.d/tidy-oled /etc/polkit-1/rules.d/50-tidy-oled-wifi.rules
 rm -f /usr/share/applications/tidy-oled-remote.desktop /usr/share/applications/tidy-oled-apps.desktop
 U="${SUDO_USER:-pi}"; H="$(getent passwd "$U" | cut -d: -f6)"
 D="$(sudo -u "$U" xdg-user-dir DESKTOP 2>/dev/null)"; [ -n "$D" ] || D="$H/Desktop"

@@ -91,6 +91,8 @@ class SoundCheck:
                 L.append(("! Low power seen: use the", True)); L.append(("  official 5.1V supply", True))
             if t["slow_now"] or t["hot_ever"] or t["slow_ever"]:
                 L.append(("! The Pi slowed itself", True)); L.append(("  (heat or low power)", True))
+        gov = _run("cat", "/sys/devices/system/cpu/cpufreq/policy0/scaling_governor").strip()
+        if gov: L.append(("CPU: " + ("full speed" if gov == "performance" else gov), False))
         c = temp()
         if c is not None: L.append(("CPU %d C%s" % (c, "  (hot!)" if c >= 75 else ""), c >= 75))
         ps = wifi_powersave(); band = wifi_ghz()
@@ -117,8 +119,10 @@ class SoundCheck:
             # a steadier PipeWire for everything: a bigger smallest buffer (set for the whole sound system, so it
             # doesn't fight the players the way a forced per-song buffer did)
             try:
+                # (and it plays 44.1 kHz songs at 44.1 kHz, so MP3s aren't resampled on the way)
                 for p, body in ((PW_CONF, "context.properties = {\n    default.clock.min-quantum = 1024\n"
-                                          "    default.clock.quantum = 1024\n}\n"),
+                                          "    default.clock.quantum = 1024\n"
+                                          "    default.clock.allowed-rates = [ 44100 48000 ]\n}\n"),
                                 (PW_PULSE, "pulse.properties = {\n    pulse.min.req = 1024/48000\n"
                                            "    pulse.min.quantum = 1024/48000\n}\n")):
                     os.makedirs(os.path.dirname(p), exist_ok=True)
