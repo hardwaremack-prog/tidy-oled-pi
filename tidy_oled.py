@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.19"
+VERSION = "2.20"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1097,6 +1097,24 @@ def draw_stocks(el):
     draw_keys("NEWS")
 
 
+KEY_HELP = (("F KEYS", ["F9 NEXT PAGE", "F9x2 BACK", "F8 PAUSE", "F7 NEWS/STOCKS", "SH+F7 REVERSE", "F4 BLUETOOTH"]),
+            ("CTRL+ALT +", ["A APPS MENU", "G GAMES", "O TERMINAL", "M PLAY/PAUSE", "N NEXT SONG", "ESC CLOSES IT"]))
+
+
+def draw_keys_page():                                 # every key on one screen: the pages on the left, Ctrl+Alt on the right
+    g.set_font("f5x7")
+    for c, (title, rows) in enumerate(KEY_HELP):
+        g.text(c * 66 + (62 - g.width(title)) // 2, 7, title)
+        g.set_font("f4x6")
+        for i, r in enumerate(rows):
+            g.text(c * 66, 17 + i * 6, r)
+        g.set_font("f5x7")
+    g.hline(0, 10, 128); g.vline(63, 11, 36)
+    g.set_font("f4x6")                                # the yellow strip: in a game, and the Pi 400's Fn key
+    g.centre(55, "GAME: F6 PLAY F7 SONG F9 MENU")
+    g.centre(63, "PI 400/500: HOLD FN FOR F KEYS")
+
+
 ZONES = (("Moscow", "Europe/Moscow"), ("Los Angeles", "America/Los_Angeles"), ("Tokyo", "Asia/Tokyo"))
 
 
@@ -1299,13 +1317,13 @@ def draw_top(kind):
 
 # ====================================================================== the carousel
 P_STATUS, P_WATCH, P_NOW, P_EARTH, P_NEWS, P_AFFIRM, P_CLOCK, P_WEATHER, P_WXGRAPH, P_WORLD, P_COLOR, P_TEMP, P_MSG, P_SW, \
-    P_SPEED, P_POWER, P_CORES, P_NET, P_TOPCPU, P_TOPRAM, P_STOCKS = range(21)
-P_COUNT = 21
+    P_SPEED, P_POWER, P_CORES, P_NET, P_TOPCPU, P_TOPRAM, P_STOCKS, P_KEYS = range(22)
+P_COUNT = 22
 PAGE_NAMES = ["status", "watch", "now_playing", "earth", "news", "affirmation", "clock", "weather", "temp_graph",
               "world_time", "color", "cpu_temp", "messages", "stopwatch",
-              "cpu_speed", "power", "cores", "network", "top_cpu", "top_ram", "stocks"]
+              "cpu_speed", "power", "cores", "network", "top_cpu", "top_ram", "stocks", "keys"]
 # the order they turn in: the Pi's own pages mixed in with the TidyOS / Shelf ones
-ORDER = [P_STATUS, P_WATCH, P_CORES, P_TOPCPU, P_NOW, P_SPEED, P_EARTH, P_NEWS, P_STOCKS, P_POWER, P_TOPRAM, P_AFFIRM,
+ORDER = [P_STATUS, P_KEYS, P_WATCH, P_CORES, P_TOPCPU, P_NOW, P_SPEED, P_EARTH, P_NEWS, P_STOCKS, P_POWER, P_TOPRAM, P_AFFIRM,
          P_CLOCK, P_NET, P_WEATHER, P_WXGRAPH, P_WORLD, P_COLOR, P_TEMP, P_MSG, P_SW]
 SKIP = {x.strip().lower() for x in CFG["pages"]["skip"].replace(";", ",").split(",") if x.strip()}
 
@@ -1343,6 +1361,7 @@ class Carousel:
         if p in (P_WATCH, P_EARTH, P_WXGRAPH, P_NET): return 9000
         if p == P_NEWS: return news_duration()
         if p == P_STOCKS: return stocks_duration()
+        if p == P_KEYS: return 12000
         if p == P_NOW: return 10000
         if p == P_AFFIRM: g.set_font("helvB12"); return max(7000, pass_ms(g.width(plain(todays_affirmation()))))
         if p == P_COLOR: g.set_font("f6x10"); return max(7000, pass_ms(g.width(COLOR_MEANINGS[todays_color()])))
@@ -1375,7 +1394,7 @@ class Carousel:
              P_WXGRAPH: draw_wxgraph, P_WORLD: draw_world, P_COLOR: lambda: draw_color(el), P_TEMP: draw_temp,
              P_MSG: draw_msg, P_SW: lambda: draw_stopwatch(self), P_SPEED: draw_speed, P_POWER: draw_power,
              P_CORES: draw_cores, P_NET: lambda: draw_net(self.spike), P_TOPCPU: lambda: draw_top("cpu"),
-             P_TOPRAM: lambda: draw_top("ram"), P_STOCKS: lambda: draw_stocks(el)}[p]()
+             P_TOPRAM: lambda: draw_top("ram"), P_STOCKS: lambda: draw_stocks(el), P_KEYS: draw_keys_page}[p]()
         except Exception as e:                        # a page that can't draw yet: skip it
             print("[tidy-oled] page %d: %s" % (p, e), file=sys.stderr)
             g.clear(); self.next(); return
@@ -1880,7 +1899,7 @@ PAGE_TITLES = {"status": "Status", "watch": "Watch", "now_playing": "Now playing
                "affirmation": "Affirmation", "clock": "Big clock", "weather": "Weather", "temp_graph": "4-day temps",
                "world_time": "World time", "color": "Color of the day", "cpu_temp": "CPU temp", "messages": "Messages",
                "stopwatch": "Stopwatch", "cpu_speed": "CPU speed", "power": "Power & voltage", "cores": "Cores",
-               "network": "Network", "top_cpu": "Top CPU", "top_ram": "Top RAM", "stocks": "Stocks"}
+               "network": "Network", "top_cpu": "Top CPU", "top_ram": "Top RAM", "stocks": "Stocks", "keys": "Keys"}
 
 
 def remote_state(local=True):

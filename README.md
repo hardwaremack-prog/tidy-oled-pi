@@ -274,6 +274,8 @@ Pair a Bluetooth mouse, keyboard, headphones or game controller with just the Pi
 
 ## Pi keyboard shortcuts
 
+The **Keys** page (right after Status) shows all of these on one screen: the F keys on the left, the Ctrl+Alt ones on the right, and the game keys in the yellow strip. `skip = keys` leaves it out once you know them.
+
 These work straight after installing, from any window: **F4** Bluetooth, **F7** news / stocks, **F8** hold / pause, **F9** next page, **Ctrl+Alt+G** games, **Ctrl+Alt+O** terminal, **Ctrl+Alt+M** music play / pause, **Ctrl+Alt+N** next song. On the Pi 400 and 500 keyboards the F keys are on the number row, so hold **Fn** (F4 = Fn+4). While nothing is open, Tidy OLED only watches for these keys and other typing goes through untouched. While a game, the terminal or Bluetooth is open, the keyboard goes to it until you close it. To turn all of them off, use the **Pi keyboard** switch in the remote.
 
 ## F7: news and stocks
