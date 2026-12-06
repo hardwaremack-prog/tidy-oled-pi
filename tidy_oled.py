@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.18"
+VERSION = "2.19"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1183,29 +1183,29 @@ def draw_power():
     header("POWER & VOLTAGE")
     g.set_font("helvB18")
     if S.watts is not None:                           # Pi 5 / 500: the whole board's draw
-        b = "%.1f" % S.watts; g.text(0, 34, b); g.set_font("helvB10"); g.text(_w(b, "helvB18") + 2, 34, "W")
+        b = "%.1f" % S.watts; g.text(0, 31, b); g.set_font("helvB10"); g.text(_w(b, "helvB18") + 2, 31, "W")
         g.set_font("f5x7")
-        if S.volts_in: a = "in %.2fV" % S.volts_in; g.text(128 - g.width(a), 20, a)
+        if S.volts_in: a = "in %.2fV" % S.volts_in; g.text(128 - g.width(a), 19, a)
     elif S.sensor:                                    # measured by the INA sensor in the 5V line
         se = S.sensor
-        b = "%.1f" % se["w"]; g.text(0, 34, b); g.set_font("helvB10"); g.text(_w(b, "helvB18") + 2, 34, "W")
+        b = "%.1f" % se["w"]; g.text(0, 31, b); g.set_font("helvB10"); g.text(_w(b, "helvB18") + 2, 31, "W")
         g.set_font("f5x7")
-        a = "%.2fV" % se["v"]; g.text(128 - g.width(a), 20, a)
-        a = "%.2fA" % se["a"]; g.text(128 - g.width(a), 30, a)
+        a = "%.2fV" % se["v"]; g.text(128 - g.width(a), 19, a)
+        a = "%.2fA" % se["a"]; g.text(128 - g.width(a), 28, a)
     elif S.watts_est is not None:                     # worked out: there's nothing on the board to measure it
-        b = "%.1f" % S.watts_est; g.text(8, 34, b); g.set_font("helvB10"); g.text(8 + _w(b, "helvB18") + 2, 34, "W")
-        g.set_font("helvB10"); g.text(0, 30, "~")
-        g.set_font("f5x7"); g.text(128 - g.width("estimated"), 20, "estimated")
+        b = "%.1f" % S.watts_est; g.text(8, 31, b); g.set_font("helvB10"); g.text(8 + _w(b, "helvB18") + 2, 31, "W")
+        g.set_font("helvB10"); g.text(0, 27, "~")
+        g.set_font("f5x7"); g.text(128 - g.width("estimated"), 19, "estimated")
     elif S.volts_core is not None:
-        b = "%.2f" % S.volts_core; g.text(0, 34, b); g.set_font("helvB10"); g.text(_w(b, "helvB18") + 2, 34, "V")
-        g.set_font("f5x7"); g.text(128 - g.width("CPU core"), 20, "CPU core")
+        b = "%.2f" % S.volts_core; g.text(0, 31, b); g.set_font("helvB10"); g.text(_w(b, "helvB18") + 2, 31, "V")
+        g.set_font("f5x7"); g.text(128 - g.width("CPU core"), 19, "CPU core")
     else:
-        g.set_font("f6x10"); g.text(0, 30, "vcgencmd not found")
+        g.set_font("f6x10"); g.text(0, 28, "vcgencmd not found")
     g.set_font("f5x7")
     if S.volts_core is not None and (S.watts is not None or (S.watts_est is not None and not S.sensor)):
-        a = "core %.2fV" % S.volts_core; g.text(128 - g.width(a), 30, a)
+        a = "core %.2fV" % S.volts_core; g.text(128 - g.width(a), 28, a)
     elif S.volts_sdram is not None:
-        a = "RAM %.2fV" % S.volts_sdram; g.text(128 - g.width(a), 30, a)
+        a = "RAM %.2fV" % S.volts_sdram; g.text(128 - g.width(a), 28, a)
     t = S.throttled
     five = S.watts is None and not S.sensor           # (no reading of the 5V: say what the low-voltage alarm says)
     if t is None:
@@ -1224,13 +1224,13 @@ def draw_power():
         msg, sub = ("5V supply OK" if five else "Power OK"), ("over 4.63V, never low" if five else "never low, never slowed")
     if S.sensor and not (t and t & 0xF): sub = "measured (%s)" % S.sensor["name"]
     if t is not None and t & 0xF:                     # something wrong right now: say it in reverse
-        g.box(0, 39, 128, 11); g.color = 0
-        g.set_font("f6x10"); g.centre(48, msg); g.color = 1
-        if t & 0x1 and (ms() // 500) % 2: g.frame(0, 39, 128, 11)
+        g.box(0, 35, 128, 11); g.color = 0
+        g.set_font("f6x10"); g.centre(44, msg); g.color = 1
+        if t & 0x1 and (ms() // 500) % 2: g.frame(0, 35, 128, 11)
         g.moving = True
     else:
-        g.set_font("f6x10"); g.centre(48, msg)
-    g.set_font("f5x7"); g.centre(60, sub)
+        g.set_font("f6x10"); g.centre(44, msg)
+    g.set_font("f5x7"); g.centre(58, sub)          # (the message stays in the blue part, this line in the yellow)
 
 
 def draw_cores():
