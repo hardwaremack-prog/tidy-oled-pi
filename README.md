@@ -280,7 +280,7 @@ These work straight after installing, from any window: **F4** Bluetooth, **F7** 
 
 Outside a game, **F7** (Fn+7) jumps between the **news** and **stocks** pages: from any page it goes to the news, pressed again it goes to the stocks, then back to the news. The pages carry on turning from there. **Shift+F7** makes the headlines and the stock line scroll the other way (BACKWARDS / FORWARDS shows in the corner); it's remembered after a restart. In a game F7 is still *next song*.
 
-Both pages keep their words in the blue part of the screen and show their keys in the yellow strip at the bottom: **F7** news / stocks, **F8** pause (GO ON while paused), **F9** next page, **hold F9** previous page, and **Shift+F7** to reverse the scrolling.
+Both pages keep their words in the blue part of the screen and show their keys in the yellow strip at the bottom: **F7** news / stocks, **F8** pause (GO ON while paused), **F9** next page, **F9 twice quickly** (or Shift+F9) previous page, and **Shift+F7** to reverse the scrolling.
 
 Which stocks: `[stocks] symbols = ...` in the settings (CNBC symbols; `.SPX` S&P 500, `.DJI` Dow, `.IXIC` Nasdaq). `skip = stocks` leaves the page out.
 
@@ -291,7 +291,7 @@ F8 and F9 work as the screen's buttons, whatever window you're in:
 | Key | Pages | Stopwatch page | Games |
 |---|---|---|---|
 | **F9** | next page | next page | back to the menu |
-| **Shift+F9** or **hold F9** (half a second) | previous page | previous page | |
+| **Shift+F9**, **F9 twice quickly**, or **hold F9** (half a second) | previous page | previous page | |
 | **F8** | hold this page / let them turn | start / stop | pause / resume |
 | **Shift+F8** | | reset | |
 

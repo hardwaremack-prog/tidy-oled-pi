@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.17"
+VERSION = "2.18"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1066,7 +1066,7 @@ def draw_keys(other):
     held = bool(ctl and ctl.held)
     g.set_font("f4x6")
     g.centre(55, "F7 %s  F8 %s  F9 NEXT" % (other, "GO ON" if held else "PAUSE"))
-    g.centre(63, "HOLD F9 BACK  SHIFT+F7 %s" % ("FWD" if TICK["rev"] else "REVERSE"))
+    g.centre(63, "F9 F9 BACK  SHIFT+F7 %s" % ("FWD" if TICK["rev"] else "REVERSE"))
 
 
 STOCK_SEP = "   |   "
@@ -1667,7 +1667,9 @@ def kbd_loop():
                        E.KEY_NEXTSONG: "next", E.KEY_PREVIOUSSONG: "prev", E.KEY_STOPCD: "stop",
                        E.KEY_FASTFORWARD: "next", E.KEY_REWIND: "prev"})
     devs = {}; info = {}; grabbed = False; scan_at = 0; mods = set(); caps = False; want_k_was = False
-    f9 = {"at": 0, "done": True}                      # F9 on the pages: a tap = next page, held half a second = previous
+    # F9 on the pages: a tap = next page; a double tap, or held half a second, = previous page (the Pi 400's
+    # keyboard can send Fn+9 as a quick tap even while it's held, so the double tap always works)
+    f9 = {"at": 0, "done": True, "tap": 0}
     try: table = SV.keytable()
     except Exception: table = {}
     KBD["ok"] = True
@@ -1729,8 +1731,11 @@ def kbd_loop():
             # each of its hundreds of moves a second (fewer wake-ups for the Pi while music plays)
             quiet = [d for p_, d in devs.items() if not game_on and info[p_]["mouse"] and not info[p_]["kbd"]]
             watch = [d for d in devs.values() if d not in quiet]
+            if f9["tap"] and ms() - f9["tap"] > 400:     # one F9 tap and no second: next page
+                f9["tap"] = 0; EV["next"] = True
+            wait = 0.05 if f9["tap"] else 0.25
             try:
-                r, _, _ = select.select(watch, [], [], 0.25) if watch else (time.sleep(0.25) or ([], [], []))
+                r, _, _ = select.select(watch, [], [], wait) if watch else (time.sleep(wait) or ([], [], []))
             except (OSError, ValueError):
                 devs = {}; continue
             for d in quiet:
@@ -1804,11 +1809,17 @@ def kbd_loop():
                     if ev.code == E.KEY_F9 and TERM["t"] is None and GAME["r"] is None:   # F9 on the pages
                         TOUCH["t"] = ms()
                         if ev.value == 1:
-                            if shift: EV["prev"] = True; f9["done"] = True        # Shift+F9: previous page
+                            if shift:                                             # Shift+F9: previous page
+                                EV["prev"] = True; f9["done"] = True; f9["tap"] = 0
+                            elif f9["tap"] and ms() - f9["tap"] <= 400:           # the second tap: previous page
+                                EV["prev"] = True; f9["done"] = True; f9["tap"] = 0
                             else: f9["at"] = ms(); f9["done"] = False             # wait: a tap or a hold?
-                        elif not f9["done"] and (ev.value == 0 or ms() - f9["at"] >= 500):
-                            f9["done"] = True                 # held 0.5 s (the key repeating, or let go late): back
-                            EV["prev" if ms() - f9["at"] >= 500 else "next"] = True
+                        elif not f9["done"] and ev.value == 2 and ms() - f9["at"] >= 500:
+                            f9["done"] = True; EV["prev"] = True                  # still held after 0.5 s: back
+                        elif not f9["done"] and ev.value == 0:
+                            f9["done"] = True
+                            if ms() - f9["at"] >= 500: EV["prev"] = True          # let go after 0.5 s: back
+                            else: f9["tap"] = ms()            # a tap: next page, unless a second one follows
                         continue
                     if ev.code in (E.KEY_F8, E.KEY_F9) and TERM["t"] is None:     # F8 / F9: the screen's buttons
                         if ev.value == 1:
