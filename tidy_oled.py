@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.16"
+VERSION = "2.17"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1066,7 +1066,7 @@ def draw_keys(other):
     held = bool(ctl and ctl.held)
     g.set_font("f4x6")
     g.centre(55, "F7 %s  F8 %s  F9 NEXT" % (other, "GO ON" if held else "PAUSE"))
-    g.centre(63, "SHIFT+F7 SCROLL %s" % ("FORWARDS" if TICK["rev"] else "BACKWARDS"))
+    g.centre(63, "HOLD F9 BACK  SHIFT+F7 %s" % ("FWD" if TICK["rev"] else "REVERSE"))
 
 
 STOCK_SEP = "   |   "
@@ -1667,6 +1667,7 @@ def kbd_loop():
                        E.KEY_NEXTSONG: "next", E.KEY_PREVIOUSSONG: "prev", E.KEY_STOPCD: "stop",
                        E.KEY_FASTFORWARD: "next", E.KEY_REWIND: "prev"})
     devs = {}; info = {}; grabbed = False; scan_at = 0; mods = set(); caps = False; want_k_was = False
+    f9 = {"at": 0, "done": True}                      # F9 on the pages: a tap = next page, held half a second = previous
     try: table = SV.keytable()
     except Exception: table = {}
     KBD["ok"] = True
@@ -1799,6 +1800,15 @@ def kbd_loop():
                     if ev.code == E.KEY_F7 and TERM["t"] is None:                  # F7: news <-> stocks; Shift+F7: scroll the other way
                         if ev.value == 1:
                             TOUCH["t"] = ms(); EV["scrollrev" if shift else "newsstock"] = True
+                        continue
+                    if ev.code == E.KEY_F9 and TERM["t"] is None and GAME["r"] is None:   # F9 on the pages
+                        TOUCH["t"] = ms()
+                        if ev.value == 1:
+                            if shift: EV["prev"] = True; f9["done"] = True        # Shift+F9: previous page
+                            else: f9["at"] = ms(); f9["done"] = False             # wait: a tap or a hold?
+                        elif not f9["done"] and (ev.value == 0 or ms() - f9["at"] >= 500):
+                            f9["done"] = True                 # held 0.5 s (the key repeating, or let go late): back
+                            EV["prev" if ms() - f9["at"] >= 500 else "next"] = True
                         continue
                     if ev.code in (E.KEY_F8, E.KEY_F9) and TERM["t"] is None:     # F8 / F9: the screen's buttons
                         if ev.value == 1:
