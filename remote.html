@@ -406,7 +406,7 @@ async function pollState() {
     $('b-kbd').disabled = st.kbd_ok === false;
     const kh = $('kbdhint');
     const ago = st.kbd_ago == null ? 'no key seen yet' : st.kbd_ago < 60 ? 'last key ' + st.kbd_ago + ' s ago' : st.kbd_ago < 3600 ? 'last key ' + Math.round(st.kbd_ago / 60) + ' min ago' : 'last key over an hour ago';
-    kh.textContent = st.kbd_ok === false ? st.kbd_err : (st.kbd && st.kbd_err) ? st.kbd_err : st.kbd ? 'Ctrl+Alt+A apps, F4 Bluetooth, F8 hold, F9 next, Ctrl+Alt+O terminal \u00b7 ' + ago : 'off: the Pi keyboard shortcuts do nothing';
+    kh.textContent = st.kbd_ok === false ? st.kbd_err : (st.kbd && st.kbd_err) ? st.kbd_err : st.kbd ? 'Ctrl+Alt+A apps, F4 Bluetooth, F7 news / stocks, F8 hold, F9 next, Ctrl+Alt+O terminal \u00b7 ' + ago : 'off: the Pi keyboard shortcuts do nothing';
     kh.classList.toggle('bad', st.kbd_ok === false || !!(st.kbd && st.kbd_err));
     if (st.midi) drawMidi(st.midi);
     if (st.audio) drawAudio(st.audio);

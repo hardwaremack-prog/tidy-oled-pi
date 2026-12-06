@@ -16,7 +16,7 @@
 # python3 tidy_oled.py              run on the screen
 # python3 tidy_oled.py --preview D  draw every page as a picture into folder D (needs Pillow; no screen needed)
 
-import configparser, json, math, os, re, signal, socket, subprocess, sys, threading, time, urllib.request
+import configparser, json, math, os, re, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 
@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.14"
+VERSION = "2.15"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -60,6 +60,7 @@ CFG.read_dict({"screen": {"address": "0x3C", "bus": "1", "driver": "ssd1306", "f
                "shelf": {"url": "http://127.0.0.1:8080"},
                "network": {"spike_kb": "500"},
                "pages": {"skip": ""},
+               "stocks": {"symbols": "ANT, NVDA, AMD, AAPL, MSFT, GOOGL, AMZN, META, TSLA, .SPX, .DJI"},
                "remote": {"port": "8099", "listen": "127.0.0.1"},
                "midi": {"folder": "~/Music/MIDI", "soundfont": ""},
                "mp3": {"folder": "~/Music", "opus_bitrate": "32k", "full_speed_cpu": "yes"},
@@ -248,22 +249,26 @@ def pass_ms(tw):
     return 0 if tw <= 128 else 1500 + (tw - 128) * 1000 // SCROLL + 1500
 
 
-def draw_pass(y, t, el):                              # wait 1.5 s, slide until the end shows, wait 1.5 s
-    tw = g.width(t)
+TICK = {"rev": False}                                 # news and stocks scroll the other way (Shift+F7; remembered)
+
+
+def draw_pass(y, t, el, rev=False):                   # wait 1.5 s, slide until the end shows, wait 1.5 s
+    tw = g.width(t)                                   # (rev: start at the end and slide back to the beginning)
     if tw <= 128:
         g.text((128 - tw) // 2, y, t); return
     g.moving = True
     off = 0 if el < 1500 else min((el - 1500) * SCROLL // 1000, tw - 128)
-    g.text(-off, y, t)
+    g.text(-(tw - 128 - off) if rev else -off, y, t)
 
 
-def draw_loop(y, t, el):                              # round and round (the song name)
+def draw_loop(y, t, el, rev=False, gap=40):           # round and round (the song name; the stocks)
     tw = g.width(t)
     if tw <= 128:
         g.text((128 - tw) // 2, y, t); return
     g.moving = True
-    span = tw + 40
+    span = tw + gap
     off = 0 if el < 1500 else ((el - 1500) * SCROLL // 1000) % span
+    if rev: off = (span - off) % span                 # gliding right instead of left
     g.text(-off, y, t); g.text(span - off, y, t)
 
 
@@ -309,6 +314,7 @@ class State:
     temps = []                                       # last 4 days, every 3 h, newest last
     city_t = None                                    # Moscow, Los Angeles, Tokyo
     news = []
+    stocks = []                                      # (name, last, change %), as TidyOS: CNBC, every 5 minutes
     # 1.1: speed, power, cores, network, top processes
     cores = []                                       # % per core
     load = (0.0, 0.0, 0.0)
@@ -707,9 +713,33 @@ def news():
     raise RuntimeError("no news (" + "; ".join(why) + ")")      # (so it tries again soon)
 
 
-def net_loop():                                       # weather every 25 min, world temps and news every 30
-    due = {weather: 0, city_temps: 0, news: 0}
-    every = {weather: 25 * 60, city_temps: 30 * 60, news: 30 * 60}
+INDEX_NAMES = {".SPX": "S&P 500", ".DJI": "Dow", ".IXIC": "Nasdaq"}
+
+
+def stocks():                                         # the same quotes as TidyOS's desktop (CNBC, no key needed)
+    syms = [x.strip() for x in CFG["stocks"]["symbols"].replace(";", ",").split(",") if x.strip()]
+    if not syms: S.stocks = []; return
+    url = ("https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=" +
+           urllib.parse.quote("|".join(syms)) + "&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json")
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=12) as r:
+        j = json.loads(r.read().decode("utf-8", "replace"))
+    q = j["FormattedQuoteResult"]["FormattedQuote"]
+    if isinstance(q, dict): q = [q]
+    out = []
+    for x in q:
+        if not x.get("last"): continue
+        sym = x.get("symbol", "")
+        pct = plain(x.get("change_pct") or "")
+        if pct and pct[0] not in "+-": pct = ("+" if not pct.startswith("0.00") else "") + pct
+        out.append((INDEX_NAMES.get(sym, sym), plain(x["last"]), pct))
+    if not out: raise RuntimeError("no quotes")
+    S.stocks = out
+
+
+def net_loop():                                       # weather every 25 min, world temps and news every 30, stocks every 5
+    due = {weather: 0, city_temps: 0, news: 0, stocks: 0}
+    every = {weather: 25 * 60, city_temps: 30 * 60, news: 30 * 60, stocks: 5 * 60}
     last_ip = None
     while True:
         if S.ip != last_ip:                           # just got online (or a new network): fetch everything now
@@ -1020,13 +1050,40 @@ def draw_news(el):
     while i < len(items) - 1 and el - start >= lens[i]:
         start += lens[i]; i += 1
     header("NEWS - %d OF %d" % (i + 1, len(items)))
-    g.set_font("helvB12"); draw_pass(36, items[i], el - start)
+    g.set_font("helvB12"); draw_pass(36, items[i], el - start, TICK["rev"])
     g.moving = True
     for k in range(len(items)):
         x = 128 - (len(items) - k) * 8 + 3
         if k == i: g.disc(x, 58, 2)
         else: g.circle(x, 58, 2)
     g.set_font("f5x7"); g.text(0, 62, ampm(now_local()))
+
+
+STOCK_SEP = "   |   "
+
+
+def stock_line():
+    return STOCK_SEP.join("%s %s %s" % q for q in S.stocks if q[0] not in INDEX_NAMES.values()) or \
+        STOCK_SEP.join("%s %s %s" % q for q in S.stocks)
+
+
+def stocks_duration():                                # once all the way round, at least 9 s
+    g.set_font("helvB12"); tw = g.width(stock_line() + STOCK_SEP)
+    return max(9000, min(60000, 1500 + tw * 1000 // SCROLL))
+
+
+def draw_stocks(el):
+    q = S.stocks
+    up = sum(1 for x in q if x[2].startswith("+")); dn = sum(1 for x in q if x[2].startswith("-"))
+    header("STOCKS - %d UP %d DOWN" % (up, dn))
+    g.set_font("helvB12"); draw_loop(34, stock_line() + STOCK_SEP, el, TICK["rev"], 0)
+    idx = [x for x in q if x[0] in INDEX_NAMES.values()][:2]
+    g.set_font("f5x7")
+    if idx:
+        for k, x in enumerate(idx):
+            g.fit(0, 50 + k * 9, "%s %s %s" % x, 128)
+    else:
+        g.text(0, 62, ampm(now_local()))
 
 
 ZONES = (("Moscow", "Europe/Moscow"), ("Los Angeles", "America/Los_Angeles"), ("Tokyo", "Asia/Tokyo"))
@@ -1231,13 +1288,13 @@ def draw_top(kind):
 
 # ====================================================================== the carousel
 P_STATUS, P_WATCH, P_NOW, P_EARTH, P_NEWS, P_AFFIRM, P_CLOCK, P_WEATHER, P_WXGRAPH, P_WORLD, P_COLOR, P_TEMP, P_MSG, P_SW, \
-    P_SPEED, P_POWER, P_CORES, P_NET, P_TOPCPU, P_TOPRAM = range(20)
-P_COUNT = 20
+    P_SPEED, P_POWER, P_CORES, P_NET, P_TOPCPU, P_TOPRAM, P_STOCKS = range(21)
+P_COUNT = 21
 PAGE_NAMES = ["status", "watch", "now_playing", "earth", "news", "affirmation", "clock", "weather", "temp_graph",
               "world_time", "color", "cpu_temp", "messages", "stopwatch",
-              "cpu_speed", "power", "cores", "network", "top_cpu", "top_ram"]
+              "cpu_speed", "power", "cores", "network", "top_cpu", "top_ram", "stocks"]
 # the order they turn in: the Pi's own pages mixed in with the TidyOS / Shelf ones
-ORDER = [P_STATUS, P_WATCH, P_CORES, P_TOPCPU, P_NOW, P_SPEED, P_EARTH, P_NEWS, P_POWER, P_TOPRAM, P_AFFIRM,
+ORDER = [P_STATUS, P_WATCH, P_CORES, P_TOPCPU, P_NOW, P_SPEED, P_EARTH, P_NEWS, P_STOCKS, P_POWER, P_TOPRAM, P_AFFIRM,
          P_CLOCK, P_NET, P_WEATHER, P_WXGRAPH, P_WORLD, P_COLOR, P_TEMP, P_MSG, P_SW]
 SKIP = {x.strip().lower() for x in CFG["pages"]["skip"].replace(";", ",").split(",") if x.strip()}
 
@@ -1245,7 +1302,7 @@ SKIP = {x.strip().lower() for x in CFG["pages"]["skip"].replace(";", ",").split(
 class Carousel:
     def __init__(self):
         self.page = P_STATUS; self.page_at = ms(); self.page_len = 10000
-        self.held = False; self.note_at = 0
+        self.held = False; self.note_at = 0; self.note = ""
         self.sw_run = False; self.sw_start = 0; self.sw_acc = 0
         self.button = None
         self.spike = False                            # showing the network because of a burst of traffic
@@ -1259,6 +1316,7 @@ class Carousel:
         if p == P_WEATHER: return S.wx is not None
         if p == P_WXGRAPH: return len(S.temps) > 1 and clock_ok()
         if p == P_NEWS: return len(S.news) > 0
+        if p == P_STOCKS: return len(S.stocks) > 0
         if p == P_MSG: return S.unread > 0
         if p == P_SW: return bool(self.button) or self.sw_ms() > 0
         if p == P_SPEED: return S.cpu_mhz > 0
@@ -1273,6 +1331,7 @@ class Carousel:
         if p == P_STATUS: return 10000
         if p in (P_WATCH, P_EARTH, P_WXGRAPH, P_NET): return 9000
         if p == P_NEWS: return news_duration()
+        if p == P_STOCKS: return stocks_duration()
         if p == P_NOW: return 10000
         if p == P_AFFIRM: g.set_font("helvB12"); return max(7000, pass_ms(g.width(plain(todays_affirmation()))))
         if p == P_COLOR: g.set_font("f6x10"); return max(7000, pass_ms(g.width(COLOR_MEANINGS[todays_color()])))
@@ -1305,12 +1364,12 @@ class Carousel:
              P_WXGRAPH: draw_wxgraph, P_WORLD: draw_world, P_COLOR: lambda: draw_color(el), P_TEMP: draw_temp,
              P_MSG: draw_msg, P_SW: lambda: draw_stopwatch(self), P_SPEED: draw_speed, P_POWER: draw_power,
              P_CORES: draw_cores, P_NET: lambda: draw_net(self.spike), P_TOPCPU: lambda: draw_top("cpu"),
-             P_TOPRAM: lambda: draw_top("ram")}[p]()
+             P_TOPRAM: lambda: draw_top("ram"), P_STOCKS: lambda: draw_stocks(el)}[p]()
         except Exception as e:                        # a page that can't draw yet: skip it
             print("[tidy-oled] page %d: %s" % (p, e), file=sys.stderr)
             g.clear(); self.next(); return
         if self.held or (self.note_at and ms() - self.note_at < 1500):   # "HOLD" in the corner while held
-            g.set_font("f5x7"); t = "HOLD" if self.held else "TURNING"; w = g.width(t) + 4
+            g.set_font("f5x7"); t = "HOLD" if self.held else (self.note or "TURNING"); w = g.width(t) + 4
             g.color = 1; g.box(128 - w, 0, w, 9); g.color = 0; g.text(128 - w + 2, 7, t); g.color = 1
             if not self.held: g.moving = True
 
@@ -1395,7 +1454,7 @@ def splash(scr, msg):
 # ====================================================================== the screen remote (a little web page, opened by the desktop icon)
 LIVE = {"frame": bytes(1024), "n": 0, "ctl": None, "asleep": False, "screen": False}
 EV = {"next": False, "prev": False, "hold": False, "goto": None, "sw": False, "swreset": False, "sleep": False, "wake": False,
-      "game": None, "gamequit": False, "term": None, "bt": None}
+      "game": None, "gamequit": False, "term": None, "bt": None, "newsstock": False, "scrollrev": False}
 TERM = {"t": None}                                    # the terminal on the screen, while it's open
 BT = {"b": None}                                      # the Bluetooth screen, while it's open
 TOUCH = {"t": 0}                                      # the last time someone pressed something (remote or keyboard)
@@ -1726,6 +1785,10 @@ def kbd_loop():
                             elif ev.value == 1 and ev.code == E.KEY_R: b.rescan()
                             elif ev.value == 1 and ev.code in (E.KEY_ESC, E.KEY_Q): EV["bt"] = "0"
                         continue
+                    if ev.code == E.KEY_F7 and TERM["t"] is None:                  # F7: news <-> stocks; Shift+F7: scroll the other way
+                        if ev.value == 1:
+                            TOUCH["t"] = ms(); EV["scrollrev" if shift else "newsstock"] = True
+                        continue
                     if ev.code in (E.KEY_F8, E.KEY_F9) and TERM["t"] is None:     # F8 / F9: the screen's buttons
                         if ev.value == 1:
                             TOUCH["t"] = ms()
@@ -1785,7 +1848,7 @@ PAGE_TITLES = {"status": "Status", "watch": "Watch", "now_playing": "Now playing
                "affirmation": "Affirmation", "clock": "Big clock", "weather": "Weather", "temp_graph": "4-day temps",
                "world_time": "World time", "color": "Color of the day", "cpu_temp": "CPU temp", "messages": "Messages",
                "stopwatch": "Stopwatch", "cpu_speed": "CPU speed", "power": "Power & voltage", "cores": "Cores",
-               "network": "Network", "top_cpu": "Top CPU", "top_ram": "Top RAM"}
+               "network": "Network", "top_cpu": "Top CPU", "top_ram": "Top RAM", "stocks": "Stocks"}
 
 
 def remote_state(local=True):
@@ -1964,7 +2027,7 @@ def remote_server():
                 c = q["c"][0]
             if c == "update":
                 return self.send(200, json.dumps(update_start()))
-            if c in ("next", "prev", "hold", "sw", "swreset", "sleep", "wake", "gamequit"):
+            if c in ("next", "prev", "hold", "sw", "swreset", "sleep", "wake", "gamequit", "newsstock", "scrollrev"):
                 EV[c] = True
             elif c == "game":
                 EV["game"] = (q.get("name") or ["menu"])[0]
@@ -2124,6 +2187,7 @@ def main():
                                        "mode": lambda: SET.get("viz_mode", 0)},
                                "sw": {"ms": lambda: ctl.sw_ms(), "run": lambda: ctl.sw_run,
                                       "toggle": lambda: stopwatch(), "reset": lambda: stopwatch(reset=True)}}, MP3["p"])
+    TICK["rev"] = bool(load_state().get("scroll_rev", False))   # Shift+F7's choice, from last time
     KBD["on"] = bool(load_state().get("kbd", True))   # on unless it was switched off in the remote
     try:
         JB["j"] = MIDI.Jukebox(CFG["midi"]["folder"], CFG["midi"]["soundfont"], STATE_PATH)
@@ -2228,11 +2292,11 @@ def main():
         # the screen sleeps after a while without a press (not while music plays; a new message wakes it)
         if S.unread > last_unread or S.song or ctl.spike: wake_at = t
         last_unread = S.unread
-        if any(EV[k] for k in ("next", "prev", "hold", "sw", "swreset")) or EV["goto"] is not None:
+        if any(EV[k] for k in ("next", "prev", "hold", "sw", "swreset", "newsstock", "scrollrev")) or EV["goto"] is not None:
             wake_at = t
             if asleep:                                # F8 / F9 (or the remote's buttons) on a dark screen: just wake it
                 power(True); asleep = False; off_by_hand = False; last_frame = 0
-                EV["next"] = EV["prev"] = EV["hold"] = False
+                EV["next"] = EV["prev"] = EV["hold"] = EV["newsstock"] = EV["scrollrev"] = False
         if TOUCH["t"] != touch_seen:                  # something pressed on the remote or the keyboard
             touch_seen = TOUCH["t"]; wake_at = max(wake_at, touch_seen)
             if asleep and not off_by_hand: power(True); asleep = False; last_frame = 0
@@ -2419,8 +2483,23 @@ def main():
             if ctl.spike: ctl.spike = False; spike_quiet = t + 60000
             ctl.go(p); redraw = True
             if p == P_SW and not ctl.button: ctl.held = True   # no button: the remote runs it, so stay there
+        if EV["newsstock"]:                           # F7: the news, then the stocks, then the news...
+            EV["newsstock"] = False
+            p = P_STOCKS if ctl.page == P_NEWS else P_NEWS
+            if not ctl.ready(p): p = P_NEWS if p == P_STOCKS else P_STOCKS
+            if ctl.ready(p):
+                if ctl.spike: ctl.spike = False; spike_quiet = t + 60000
+                ctl.go(p); redraw = True
+        if EV["scrollrev"]:                           # Shift+F7: news and stocks scroll the other way (remembered)
+            EV["scrollrev"] = False; TICK["rev"] = not TICK["rev"]
+            d = load_state(); d["scroll_rev"] = TICK["rev"]
+            try:
+                os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
+                with open(STATE_PATH, "w") as f: json.dump(d, f)
+            except OSError: pass
+            ctl.note = "BACKWARDS" if TICK["rev"] else "FORWARDS"; ctl.note_at = ms() | 1; redraw = True
         if EV["hold"]:
-            EV["hold"] = False; ctl.held = not ctl.held; ctl.note_at = ms() | 1
+            EV["hold"] = False; ctl.held = not ctl.held; ctl.note = ""; ctl.note_at = ms() | 1
             if not ctl.held: ctl.page_at = ms()
             redraw = True
         if EV["sw"] or EV["swreset"]:
@@ -2460,6 +2539,8 @@ def preview(folder):
     S.temps = [40, 38, 36, 35, 37, 41, 43, 39, 36, 33, 31, 30, 32, 36, 38, 35, 31, 29, 27, 26, 28, 33, 36, 34, 31, 29, 28, 27, 30, 35, 37, 36, 34]
     S.city_t = [21, 58, 46]
     S.news = ["Snow moves across the Great Lakes ahead of the holiday weekend", "Short one"]
+    S.stocks = [("ANT", "97.17", "+1.20%"), ("NVDA", "181.46", "+0.84%"), ("AMD", "214.30", "-1.12%"), ("AAPL", "268.05", "+0.31%"),
+                ("S&P 500", "6,812.10", "+0.42%"), ("Dow", "47,950.32", "-0.10%")]
     S.stock_mhz = 1800; S.max_mhz = 2000; S.governor = "ondemand"; S.volts_core = 0.8600; S.volts_sdram = 1.1000; S.throttled = 0x50000
     S.cores = [12, 48, 5, 91]; S.load = (0.84, 0.61, 0.40); S.ram_total = 4 * 2**30; S.swap_total = 512 * 2**20; S.swap_free = 470 * 2**20
     S.net_if = "wlan0"; S.rx_total = int(2.3 * 2**30); S.tx_total = 310 * 2**20

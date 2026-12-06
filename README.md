@@ -69,7 +69,7 @@ Go by the labels printed on your screen, not the order in the drawing: some scre
 
 **The pages** turn every 5–10 seconds, and a page is skipped until it has something to show.
 
-*The same pages as TidyOS and The Shelf:* status · watch face · now playing with bouncing bars · the sunlit earth · news, one headline at a time · today's affirmation · big clock · weather · the last 4 days of temperatures · world times · color of the day · CPU temperature · new messages (from The Shelf, if it runs on this Pi) · stopwatch
+*The same pages as TidyOS and The Shelf:* status · watch face · now playing with bouncing bars · the sunlit earth · news, one headline at a time · **stocks**, as on TidyOS's desktop (Anthropic, Nvidia, AMD, Apple, Microsoft, Google, Amazon, Meta, Tesla gliding along, with the S&P 500 and Dow under them, every 5 minutes) · today's affirmation · big clock · weather · the last 4 days of temperatures · world times · color of the day · CPU temperature · new messages (from The Shelf, if it runs on this Pi) · stopwatch
 
 *The Pi's own pages:*
 - **CPU speed**: the speed right now against the speed this model runs at out of the box, with a mark at stock on the bar. It shows `OC 2000` if you've overclocked, plus the governor.
@@ -274,7 +274,13 @@ Pair a Bluetooth mouse, keyboard, headphones or game controller with just the Pi
 
 ## Pi keyboard shortcuts
 
-These work straight after installing, from any window: **F4** Bluetooth, **F8** hold / pause, **F9** next page, **Ctrl+Alt+G** games, **Ctrl+Alt+O** terminal, **Ctrl+Alt+M** music play / pause, **Ctrl+Alt+N** next song. On the Pi 400 and 500 keyboards the F keys are on the number row, so hold **Fn** (F4 = Fn+4). While nothing is open, Tidy OLED only watches for these keys and other typing goes through untouched. While a game, the terminal or Bluetooth is open, the keyboard goes to it until you close it. To turn all of them off, use the **Pi keyboard** switch in the remote.
+These work straight after installing, from any window: **F4** Bluetooth, **F7** news / stocks, **F8** hold / pause, **F9** next page, **Ctrl+Alt+G** games, **Ctrl+Alt+O** terminal, **Ctrl+Alt+M** music play / pause, **Ctrl+Alt+N** next song. On the Pi 400 and 500 keyboards the F keys are on the number row, so hold **Fn** (F4 = Fn+4). While nothing is open, Tidy OLED only watches for these keys and other typing goes through untouched. While a game, the terminal or Bluetooth is open, the keyboard goes to it until you close it. To turn all of them off, use the **Pi keyboard** switch in the remote.
+
+## F7: news and stocks
+
+Outside a game, **F7** (Fn+7) jumps between the **news** and **stocks** pages: from any page it goes to the news, pressed again it goes to the stocks, then back to the news. The pages carry on turning from there. **Shift+F7** makes the headlines and the stock line scroll the other way (BACKWARDS / FORWARDS shows in the corner); it's remembered after a restart. In a game F7 is still *next song*.
+
+Which stocks: `[stocks] symbols = ...` in the settings (CNBC symbols; `.SPX` S&P 500, `.DJI` Dow, `.IXIC` Nasdaq). `skip = stocks` leaves the page out.
 
 ## F8 and F9: buttons on the Pi 400's keyboard
 
@@ -324,7 +330,7 @@ It starts by itself at every boot. To check that the screen is seen, run `i2cdet
 
 ## Where things come from
 
-Weather and the 4-day graph come from Open-Meteo, and your place is found from your internet address (ipwho.is, then ipapi.co, then ip-api.com) unless you set it. The news comes from NPR, then BBC. The song playing comes from any player `playerctl` can see (VLC, browsers, Spotify). Messages come from The Shelf's `/api/messaging/conversations`. None of these need keys.
+Weather and the 4-day graph come from Open-Meteo, and your place is found from your internet address (ipwho.is, then ipapi.co, then ip-api.com) unless you set it. The news comes from NPR, then BBC. Stock prices come from CNBC's quote service, the same as TidyOS. The song playing comes from any player `playerctl` can see (VLC, browsers, Spotify). Messages come from The Shelf's `/api/messaging/conversations`. None of these need keys.
 
 ## Check the pages without a screen
 
