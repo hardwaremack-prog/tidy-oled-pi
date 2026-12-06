@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.15"
+VERSION = "2.16"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1050,13 +1050,23 @@ def draw_news(el):
     while i < len(items) - 1 and el - start >= lens[i]:
         start += lens[i]; i += 1
     header("NEWS - %d OF %d" % (i + 1, len(items)))
-    g.set_font("helvB12"); draw_pass(36, items[i], el - start, TICK["rev"])
+    g.set_font("helvB12"); draw_pass(28, items[i], el - start, TICK["rev"])
     g.moving = True
-    for k in range(len(items)):
+    for k in range(len(items)):                       # which headline, and the time: all in the blue part
         x = 128 - (len(items) - k) * 8 + 3
-        if k == i: g.disc(x, 58, 2)
-        else: g.circle(x, 58, 2)
-    g.set_font("f5x7"); g.text(0, 62, ampm(now_local()))
+        if k == i: g.disc(x, 40, 2)
+        else: g.circle(x, 40, 2)
+    g.set_font("f5x7"); g.text(0, 43, ampm(now_local()))
+    draw_keys("STOCKS")
+
+
+def draw_keys(other):
+    """The yellow strip under the news and stocks pages: their keys, the same on both."""
+    ctl = LIVE.get("ctl")
+    held = bool(ctl and ctl.held)
+    g.set_font("f4x6")
+    g.centre(55, "F7 %s  F8 %s  F9 NEXT" % (other, "GO ON" if held else "PAUSE"))
+    g.centre(63, "SHIFT+F7 SCROLL %s" % ("FORWARDS" if TICK["rev"] else "BACKWARDS"))
 
 
 STOCK_SEP = "   |   "
@@ -1076,14 +1086,15 @@ def draw_stocks(el):
     q = S.stocks
     up = sum(1 for x in q if x[2].startswith("+")); dn = sum(1 for x in q if x[2].startswith("-"))
     header("STOCKS - %d UP %d DOWN" % (up, dn))
-    g.set_font("helvB12"); draw_loop(34, stock_line() + STOCK_SEP, el, TICK["rev"], 0)
+    g.set_font("helvB12"); draw_loop(27, stock_line() + STOCK_SEP, el, TICK["rev"], 0)
     idx = [x for x in q if x[0] in INDEX_NAMES.values()][:2]
-    g.set_font("f5x7")
+    g.set_font("f5x7")                                # the S&P 500 and Dow (or the time): still in the blue part
     if idx:
         for k, x in enumerate(idx):
-            g.fit(0, 50 + k * 9, "%s %s %s" % x, 128)
+            g.fit(0, 36 + k * 9, "%s %s %s" % x, 128)
     else:
-        g.text(0, 62, ampm(now_local()))
+        g.text(0, 43, ampm(now_local()))
+    draw_keys("NEWS")
 
 
 ZONES = (("Moscow", "Europe/Moscow"), ("Los Angeles", "America/Los_Angeles"), ("Tokyo", "Asia/Tokyo"))

@@ -280,6 +280,8 @@ These work straight after installing, from any window: **F4** Bluetooth, **F7** 
 
 Outside a game, **F7** (Fn+7) jumps between the **news** and **stocks** pages: from any page it goes to the news, pressed again it goes to the stocks, then back to the news. The pages carry on turning from there. **Shift+F7** makes the headlines and the stock line scroll the other way (BACKWARDS / FORWARDS shows in the corner); it's remembered after a restart. In a game F7 is still *next song*.
 
+Both pages keep their words in the blue part of the screen and show their keys in the yellow strip at the bottom: **F7** news / stocks, **F8** pause (GO ON while paused), **F9** next page, and **Shift+F7** with the way it will scroll.
+
 Which stocks: `[stocks] symbols = ...` in the settings (CNBC symbols; `.SPX` S&P 500, `.DJI` Dow, `.IXIC` Nasdaq). `skip = stocks` leaves the page out.
 
 ## F8 and F9: buttons on the Pi 400's keyboard
