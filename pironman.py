@@ -2,7 +2,7 @@
 # The case's board has WS2812 lights on GPIO10 (SPI), and both rear fans together on GPIO6. The fans' own lights are on GPIO5
 # (Pironman 5 MAX) and can only be on or off. Nothing here touches a pin until it's switched on, because on a Pi without
 # the case something else may be wired there. Turning it on and off goes through /usr/local/sbin/tidy-oled-case.
-import colorsys, fcntl, glob, math, os, re, struct, subprocess, threading, time
+import atexit, colorsys, fcntl, glob, math, os, re, shutil, struct, subprocess, tempfile, threading, time
 from fan import SYS, DT, _read, _int
 
 HELPER = "/usr/local/sbin/tidy-oled-case"
@@ -71,10 +71,24 @@ class Lights:
     def close(self): os.close(self.fd)
 
 
+def load_lgpio():
+    """The GPIO library. It puts a small pipe (.lgd-nfy0) in its work folder and goes there. In /tmp, one left by another
+    program (Pironman Pilot, SunFounder's, anything run as root) stops it with "No such file", so it gets its own folder."""
+    if "d" not in LG:
+        LG["d"] = tempfile.mkdtemp(prefix="tidy-oled-gpio-"); atexit.register(shutil.rmtree, LG["d"], True)
+    os.environ["LG_WD"] = LG["d"]; here = os.getcwd()
+    try:
+        import lgpio
+        return lgpio
+    finally: os.chdir(here)
+
+
+LG = {}
+
+
 class Fans:
     def __init__(self):
-        os.environ.setdefault("LG_WD", "/tmp")         # (lgpio leaves a little pipe where it runs)
-        import lgpio
+        lgpio = load_lgpio()
         self.lg = lgpio; self.last = None; self.led = None
         chip = next((int(re.search(r"\d+$", d).group()) for d in sorted(glob.glob(SYS + "/bus/gpio/devices/gpiochip*"))
                      if self._is_header(int(re.search(r"\d+$", d).group()))), None)
