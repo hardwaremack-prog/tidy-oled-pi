@@ -8,7 +8,7 @@
 </p>
 <p align="center"><i>The real thing: the OLED soldered inline to the Pi 400's back header, showing the CPU page.</i></p>
 
-![Weather, news, the sunlit earth, network bursts, the terminal, Missile Command, AI chat and the system monitor](docs/hero.png)
+![Weather, news, the sunlit earth, network bursts, stocks, the keys page, the terminal, Missile Command, AI chat, the system monitor, Wi-Fi and the Pironman case lights](docs/hero.png)
 
 <p align="center"><i>Weather · news · the sunlit earth · network bursts · a real terminal · Missile Command · offline AI chat · system monitor</i></p>
 
@@ -85,14 +85,14 @@ Go by the labels printed on your screen, not the order in the drawing: some scre
 
 ![Apps menu](docs/apps.png)
 
-![Utilities: menu, system monitor, AI chat, stopwatch, terminal](docs/utilities.png)
+![Utilities: menu, system monitor, Wi-Fi, Bluetooth, Sound check, AI chat, stopwatch, terminal, CPU fan, case lights](docs/utilities.png)
 
-*Utilities: the menu, System monitor (calm and busy-and-hot), AI Chat (and with the AI off), the keyboard Stopwatch, the terminal in its new 5×7 font, and the Apps folders with OPUS.*
+*Utilities: the menu, System monitor (calm, then busy and hot), Wi-Fi, Bluetooth, Sound check, AI Chat, the Stopwatch, the Terminal, CPU fan, Case lights + fans, and the end of the menu.*
 
-**Ctrl+Alt+A** opens the **APPS** menu on the screen. So do the **Tidy OLED Apps** icon on the desktop and the remote's **Apps** button. It has five folders:
+**Ctrl+Alt+A** opens the **APPS** menu on the screen. So do the **Tidy OLED Apps** icon on the desktop and the remote's **Apps** button. It has seven folders:
 
 - **Games:** all the games, with your best scores.
-- **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, **CPU fan**, **Case lights + fans**, **Wi-Fi**, **AI Chat**, AI on / off, Stopwatch, **Flip screen**, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
+- **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, **CPU fan**, **Case lights + fans**, **Wi-Fi**, **Sound check**, **AI Chat**, AI on / off, Stopwatch, **Flip screen**, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
   - **System monitor:** CPU, temperature, RAM and disk as bars, a graph of the last 40 seconds of CPU, and a little face that smiles when the Pi is calm, puffs when it's busy and sweats when it's hot. The yellow strip shows network up / down, the CPU clock and how long it's been on. Esc goes back.
   - **CPU fan:** [speed, test and earlier start](#cpu-fan-pi-5-sunfounder-pironman-5) for the fan on a Pi 5's fan plug.
   - **Wi-Fi:** the networks around you, strongest first, with signal bars and a lock on the ones that need a password (the one you're on is at the top, with your address). **Up / Down** and **Enter** to join; if it needs a password and isn't saved yet, type it (**Tab** shows / hides it) and press **Enter**. Networks that also send on 5 GHz show **5G**, and the top line shows the band you're on. **5** keeps the network you've picked on 5 GHz (better with a Bluetooth speaker, which uses 2.4 GHz); if there's no 5 GHz signal it switches straight back. **A** lets it use either band again. **R** looks again, **Esc** goes back. It uses NetworkManager, like the desktop's Wi-Fi icon, and the password goes straight to it (it's never shown in a command line).
@@ -107,6 +107,7 @@ Go by the labels printed on your screen, not the order in the drawing: some scre
 - **OPUS:** the same for your Opus files (`.opus`).
 - **MIDI:** the songs in the MIDI player. Pick one to play it.
 - **Pictures:** your Doodle drawings, newest first. Open one to see it full screen, use left/right for the others, and press **E** (or Space) to open it in Doodle and keep drawing.
+- **Visualizer:** [six moving pictures](#shuffle-and-the-visualizer) for the music that's playing.
 
 W/S or the arrows pick, Space or Enter opens, and Esc goes back up a folder (Esc at the top closes the menu). The mouse works too: point and click, and right-click goes back. **Ctrl+Alt+G** still goes straight to the Games folder.
 
@@ -242,19 +243,20 @@ If it still stutters, look at the System monitor's temperature. A Pi 400 that re
 The installer puts two icons on the desktop and in the menu (Accessories / System Tools): **Tidy OLED Remote**, and **Tidy OLED Apps**, which opens the apps menu on the little screen. Double-click it and a window opens that shows the screen **live, pixel for pixel** (like the screen on The Shelf's Home page), with:
 
 - **Previous / Hold this page / Next** (or the arrow keys and Space)
-- **Jump to a page**: pick any of the 20 pages from the list. Pages with nothing to show yet are greyed out.
+- **Jump to a page**: pick any of the 22 pages from the list. Pages with nothing to show yet are greyed out.
 - **Turn screen off / on**
-- **Screen settings**: brightness, dim level, dim after, turn off after, night mode and hours, pixel shift
+- **Screen settings**: flip the screen, brightness, dim level, dim after, turn off after, night mode and hours, pixel shift
 - **Check for updates** at the bottom: shows what's new, and **Update now** downloads and installs the newest version from GitHub. Progress shows on the remote and on the OLED, and Tidy OLED restarts on the new version by itself. (The installer lets Tidy OLED run only its own updater as administrator, so this needs no password.)
 - **Stopwatch start / stop / reset** when you're on the stopwatch page, so you don't need a button for it
 - **Music while you play**: a **MIDI | MP3 | OPUS** switch; drop files in and they play one after another, and MP3s can be turned into Opus (see below)
 - **Games**, the **Terminal** and the **Pi keyboard** switch (see below)
+- On a Pi 5: the **CPU fan**, and the **Pironman 5 case** lights and rear fans
 
 It works even before the screen is wired up. The remote shows "no screen found – mirror only", and the screen is picked up by itself once it's connected. To use the remote from your phone too, set `listen = 0.0.0.0` under `[remote]` in the settings, then open `http://<pi name>.local:8099`.
 
 ![The remote](docs/remote.png)
 
-*The remote: the screen mirror, the MIDI / MP3 / OPUS music box with Convert to Opus, the games, and the now-playing bar with album art at the bottom.*
+*The remote on a Pi 5: the screen mirror, the MIDI / MP3 / OPUS music box, the games, the CPU fan, the Pironman 5 case lights and fans, and the screen settings.*
 
 ## Boot and shutdown on the screen
 
@@ -275,6 +277,8 @@ Pair a Bluetooth mouse, keyboard, headphones or game controller with just the Pi
 - The remote's **Bluetooth** button shows the same list, with Pair / Connect / Disconnect / Forget buttons.
 
 ## CPU fan (Pi 5, SunFounder Pironman 5)
+
+![CPU fan on automatic and on low, then the case lights and the rear fans](docs/fans-lights.png)
 
 For the fan on the Pi 5's own 4-pin fan plug: the tower cooler in SunFounder's Pironman 5 cases, the Raspberry Pi Active Cooler and others. Open **Ctrl+Alt+A**, **Utilities**, **CPU fan**, or use the **CPU fan** card in the remote.
 
@@ -373,6 +377,6 @@ Weather and the 4-day graph come from Open-Meteo, and your place is found from y
 ```
 python3 tidy_oled.py --preview pictures
 ```
-This saves a picture of every page into `pictures/` (it needs Pillow), using made-up numbers.
+This saves a picture of every page into `pictures/` (it needs Pillow), using made-up numbers. `python3 docs/make_pictures.py` redraws most of the pictures on this page the same way (it also needs pyte).
 
 Remove: `sudo ./uninstall.sh`
