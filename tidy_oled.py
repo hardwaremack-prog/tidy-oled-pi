@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.21"
+VERSION = "2.22"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -41,6 +41,7 @@ import sysview as SV                                  # the boot / shutdown scre
 import btview as BTV                                  # Bluetooth on the screen (F4)
 import apps as APPS_MOD                               # the apps menu (Ctrl+Alt+A): Games, Utilities, MP3, MIDI, Pictures
 import midi as MIDI                                   # the MIDI jukebox (songs dropped into the remote)
+import fan as FAN_MOD                                 # the Pi 5 CPU fan (Utilities, the remote)
 import aichat as AI_MOD                               # the AI chat (Utilities): the local AI the Task Manager installs
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".config", "tidy-oled", "state.json")
 
@@ -1529,7 +1530,7 @@ def load_settings():
                day_dim_contrast=max(0, min(255, int(c["day_dim_contrast"] or 140))),
                night=c["night"].strip().lower(), night_start=c["night_start"].strip(), night_end=c["night_end"].strip(),
                pixel_shift=c.getboolean("pixel_shift"), shift_minutes=max(1.0, float(c["shift_minutes"] or 3)),
-               shuffle=False, viz_mode=0)
+               shuffle=False, viz_mode=0, fan_level=0)
     for k, v in load_state().get("settings", {}).items():   # what was changed in the remote wins
         if k in SET: SET[k] = v
 
@@ -1546,6 +1547,7 @@ def change_setting(k, v):
             if hm(v) is None: return False
             v = str(v).strip()
         elif k in ("pixel_shift", "shuffle", "flip"): v = str(v).lower() in ("1", "true", "yes", "on")
+        elif k == "fan_level": v = max(0, min(4, int(v)))
         elif k == "viz_mode": v = max(0, min(20, int(v)))
         else: return False
     except ValueError:
@@ -1566,6 +1568,7 @@ KBD = {"on": False, "ok": None, "err": "", "last": 0}            # the Pi's own 
 JB = {"j": None}                                      # the MIDI jukebox
 MP3 = {"p": None}                                     # the MP3 player (the apps menu's MP3 folder)
 APPS = {"a": None}
+FAN = {"f": None}                                     # the CPU fan (a Pi 5 with a fan on its fan plug)
 
 
 def load_state():
@@ -1938,7 +1941,7 @@ def remote_state(local=True):
             "kbd": KBD["on"], "kbd_ok": KBD["ok"], "kbd_err": KBD["err"],
             "kbd_ago": int(time.time() - KBD["last"]) if KBD["last"] else None,
             "term": TERM["t"] is not None, "local": local, "mode": MODE["m"],
-            "dim": CARE["dim"], "night": CARE["night"], "settings": SET,
+            "dim": CARE["dim"], "night": CARE["night"], "settings": SET, "fan": FAN["f"].status() if FAN["f"] and FAN["f"].pi5 else None,
             "bt": BT["b"].state() if BT["b"] else None,
             "audio": dict(MP3["p"].state(), vol=VOL["v"]) if MP3["p"] else None,
             "midi": JB["j"].state() if JB["j"] else None,
@@ -2104,6 +2107,13 @@ def remote_server():
                 EV[c] = True
             elif c == "game":
                 EV["game"] = (q.get("name") or ["menu"])[0]
+            elif c == "fan":                          # the CPU fan: its speed, a test, the 40C start
+                f = FAN["f"]; do = (q.get("do") or [""])[0]
+                if not f or not f.pi5: return self.send(409, '{"error":"no Pi 5 fan"}')
+                if do == "test": f.test()
+                elif do == "early": f.toggle_early()
+                elif do in ("0", "1", "2", "3", "4"): f.set(int(do))
+                else: return self.send(400, '{"error":"bad fan command"}')
             elif c == "kbd":
                 KBD["on"] = (q.get("on") or ["0"])[0] == "1"; save_kbd(KBD["on"])
             elif c == "key" and q.get("k"):
@@ -2245,6 +2255,8 @@ def main():
             if r.get("error"): note("UPDATE: " + r["error"][:30].upper(), 5)
         threading.Thread(target=go, daemon=True).start()
 
+    FAN["f"] = FAN_MOD.Fan(lambda: int(SET.get("fan_level", 0)), lambda n: change_setting("fan_level", n))
+
     def menu_reboot():                                # Apps > Utilities > Reboot the Pi (pressed twice)
         note("REBOOTING...", 30)
         for cmd in (["sudo", "-n", "/usr/bin/systemctl", "reboot"], ["systemctl", "reboot"]):
@@ -2254,7 +2266,7 @@ def main():
         note("CAN'T REBOOT: RUN INSTALL.SH AGAIN", 5)
     APPS["a"] = APPS_MOD.Apps({"term": hook("term", "1"), "bt": hook("bt", "1"), "stopwatch": hook("goto", P_SW),
                                "sleep": hook("sleep", True), "flip": flip_screen, "jukebox": lambda: JB["j"],
-                               "update": menu_update, "reboot": menu_reboot, "ai": AI_MOD.AI(),
+                               "update": menu_update, "reboot": menu_reboot, "ai": AI_MOD.AI(), "fan": FAN["f"],
                                "viz": {"music": lambda c: music(c), "now": now_playing, "playing": is_playing,
                                        "shuffle": shuffle, "remember": lambda m: change_setting("viz_mode", m),
                                        "mode": lambda: SET.get("viz_mode", 0)},
@@ -2317,6 +2329,7 @@ def main():
     if JB["j"]:
         try: JB["j"].set_shuffle(bool(SET.get("shuffle")))
         except Exception: pass
+    if FAN["f"].pi5: threading.Thread(target=FAN["f"].loop, daemon=True).start()
     SHIFTS = [(0, 0), (1, 0), (1, 1), (0, 1)]
 
     def is_night():

@@ -254,6 +254,15 @@
         <span class="hint" id="kbdhint" style="margin:0"></span>
       </div>
     </div>
+    <div class="card hide" id="c-fan">
+      <div class="row" style="align-items:center">
+        <b style="flex:none">CPU fan</b>
+        <select id="f-level" style="flex:1" aria-label="CPU fan speed"><option value="0">Automatic</option><option value="1">At least low</option><option value="2">At least medium</option><option value="3">At least high</option><option value="4">Full speed</option></select>
+        <button id="f-test" style="flex:none" title="Full speed for 6 seconds, then back">Test</button>
+      </div>
+      <label style="color:var(--ink);display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="f-early"> start at 40&deg;C instead of 50&deg;C (needs a reboot)</label>
+      <div class="hint" id="f-say"></div>
+    </div>
     <details class="card" id="c-set">
       <summary>Screen settings</summary>
       <div class="set">
@@ -365,6 +374,7 @@ async function pollState() {
     $('b-sw').textContent = st.sw_run ? 'Stop stopwatch' : (st.sw_ms ? 'Carry on' : 'Start stopwatch');
     buildPages(st.pages);
     fillSettings(st.settings);
+    fillFan(st.fan);
     const playing = !!st.game, term = !!st.term, bt = !!st.bt, sysmode = !!st.mode && !['ready', 'updated'].includes(st.mode);
     $('bezel').classList.toggle('gaming', playing);
     $('c-pages').classList.toggle('hide', playing || term || bt || sysmode);
@@ -718,6 +728,18 @@ $('nb-play').onclick = () => musicDo('toggle'); $('nb-next').onclick = () => mus
 $('nb-art').onclick = () => { if ($('nb-art').classList.contains('has')) $('bigart').classList.remove('hide'); };
 $('bigart').onclick = () => $('bigart').classList.add('hide');
 $('nb-img').onerror = () => $('nb-art').classList.remove('has');
+
+// ---- the CPU fan (only shown on a Pi 5)
+function fanDo(v) { fetch('/cmd?c=fan&do=' + v, { method: 'POST' }).catch(() => {}); }
+function fillFan(F) {
+  $('c-fan').classList.toggle('hide', !F); if (!F) return;
+  if (document.activeElement !== $('f-level')) $('f-level').value = F.level;
+  $('f-early').checked = F.early; $('f-test').disabled = F.testing;
+  $('f-say').textContent = (F.temp == null ? '' : F.temp + '\u00b0C \u00b7 ') + (F.rpm == null ? '' : F.rpm + ' RPM \u00b7 ') + F.say;
+}
+$('f-level').onchange = e => { fanDo(e.target.value); e.target.blur(); };
+$('f-test').onclick = () => fanDo('test');
+$('f-early').onchange = () => fanDo('early');
 
 // ---- screen settings
 function setv(k, v) { fetch('/cmd?c=set&k=' + k + '&v=' + encodeURIComponent(v), { method: 'POST' }).catch(() => {}); }

@@ -1,0 +1,69 @@
+#!/bin/sh
+# Tidy OLED: the Pi 5's CPU fan (the 4-pin fan plug: SunFounder Pironman 5 tower cooler, the Active Cooler...).
+#   level 0-4   run at least this fast (0 = automatic). Never slower than the Pi itself wants for the temperature.
+#   test        full speed for 6 seconds straight on the fan's pin, then back to automatic control
+#   early       start the fan at 40C instead of 50C, and always load the fan driver (config.txt, needs a reboot)
+#   stock       take those lines out again (needs a reboot)
+SYS=/sys
+DT=/proc/device-tree
+CFG=/boot/firmware/config.txt; [ -f "$CFG" ] || CFG=/boot/config.txt
+BEGIN='# >>> Tidy OLED fan >>>'
+END='# <<< Tidy OLED fan <<<'
+
+tr -d '\0' < "$DT/compatible" 2>/dev/null | grep -q bcm2712 || { echo "this needs a Pi 5" >&2; exit 3; }
+tr '\0' '\n' < "$DT/model" 2>/dev/null | grep -q 'Pi 500' && { echo "a Pi 500 has no fan" >&2; exit 3; }
+
+release() { command -v pinctrl >/dev/null && pinctrl FAN_PWM a0 >/dev/null 2>&1; return 0; }   # the pin back to the fan driver
+
+fan_dev() {
+  for d in "$SYS"/class/thermal/cooling_device*; do
+    [ "$(cat "$d/type" 2>/dev/null)" = pwm-fan ] && { echo "$d"; return 0; }
+  done
+  return 1
+}
+
+auto_level() {                        # how many of the Pi's own fan steps the temperature has reached
+  z="$SYS/class/thermal/thermal_zone0"; t=$(cat "$z/temp" 2>/dev/null || echo 99000); n=0
+  for ty in "$z"/trip_point_*_type; do
+    [ "$(cat "$ty" 2>/dev/null)" = active ] || continue
+    [ "$t" -ge "$(cat "${ty%_type}_temp")" ] && n=$((n + 1))
+  done
+  echo "$n"
+}
+
+without_ours() {                      # config.txt without our lines (only if the block is whole)
+  if grep -qxF "$BEGIN" "$CFG" && grep -qxF "$END" "$CFG"; then
+    awk -v b="$BEGIN" -v e="$END" '$0 == b {skip = 1} !skip {print} $0 == e {skip = 0}' "$CFG"
+  else awk 1 "$CFG"; fi          # (awk 1: the last line gets its line end)
+}
+
+save() {                              # $1: the new config.txt, already written next to it
+  [ -s "$1" ] || { rm -f "$1"; echo "could not write config.txt" >&2; exit 1; }
+  [ -f "$CFG.before-tidy-fan" ] || cp "$CFG" "$CFG.before-tidy-fan"
+  sync; mv "$1" "$CFG"; sync
+}
+
+case "${1:-}" in
+  level)
+    case "${2:-}" in [0-4]) ;; *) echo "level 0-4" >&2; exit 2 ;; esac
+    d=$(fan_dev) || { echo "the Pi has not found a fan" >&2; exit 4; }
+    release
+    want=$2; a=$(auto_level); max=$(cat "$d/max_state")
+    [ "$a" -gt "$want" ] && want=$a
+    [ "$want" -gt "$max" ] && want=$max
+    echo "$want" > "$d/cur_state" ;;
+  test)
+    command -v pinctrl >/dev/null || { echo "pinctrl is missing" >&2; exit 5; }
+    trap release EXIT; trap 'exit 1' INT TERM HUP
+    pinctrl FAN_PWM op dl || exit 5   # (low = full speed)
+    sleep 6 ;;
+  early)
+    set -e; umask 022
+    { without_ours; printf '%s\n' "$BEGIN" "[pi5]" "dtparam=cooling_fan=on" "dtparam=fan_temp0=40000" \
+      "dtparam=fan_temp0_hyst=10000" "dtparam=fan_temp0_speed=125" "[all]" "$END"; } > "$CFG.tidy-new"
+    save "$CFG.tidy-new" ;;
+  stock)
+    set -e; umask 022
+    without_ours > "$CFG.tidy-new"; save "$CFG.tidy-new" ;;
+  *) echo "usage: tidy-oled-fan level 0-4 | test | early | stock" >&2; exit 2 ;;
+esac

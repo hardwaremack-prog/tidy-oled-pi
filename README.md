@@ -92,8 +92,9 @@ Go by the labels printed on your screen, not the order in the drawing: some scre
 **Ctrl+Alt+A** opens the **APPS** menu on the screen. So do the **Tidy OLED Apps** icon on the desktop and the remote's **Apps** button. It has five folders:
 
 - **Games:** all the games, with your best scores.
-- **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, **Wi-Fi**, **AI Chat**, AI on / off, Stopwatch, **Flip screen**, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
+- **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, **CPU fan**, **Wi-Fi**, **AI Chat**, AI on / off, Stopwatch, **Flip screen**, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
   - **System monitor:** CPU, temperature, RAM and disk as bars, a graph of the last 40 seconds of CPU, and a little face that smiles when the Pi is calm, puffs when it's busy and sweats when it's hot. The yellow strip shows network up / down, the CPU clock and how long it's been on. Esc goes back.
+  - **CPU fan:** [speed, test and earlier start](#cpu-fan-pi-5-sunfounder-pironman-5) for the fan on a Pi 5's fan plug.
   - **Wi-Fi:** the networks around you, strongest first, with signal bars and a lock on the ones that need a password (the one you're on is at the top, with your address). **Up / Down** and **Enter** to join; if it needs a password and isn't saved yet, type it (**Tab** shows / hides it) and press **Enter**. Networks that also send on 5 GHz show **5G**, and the top line shows the band you're on. **5** keeps the network you've picked on 5 GHz (better with a Bluetooth speaker, which uses 2.4 GHz); if there's no 5 GHz signal it switches straight back. **A** lets it use either band again. **R** looks again, **Esc** goes back. It uses NetworkManager, like the desktop's Wi-Fi icon, and the password goes straight to it (it's never shown in a command line).
   - **AI Chat:** a chat with the small AI that runs on the Pi itself: the same one as the **RPi Task Manager's F5 AI** (Ollama, and the model you picked there). Nothing you type leaves the Pi. Type your question and press **Enter**; the answer streams in, kept short to suit the little screen. **Up / Down** scroll, **Esc** stops an answer (or goes back), and typing **/new** starts a new chat. The top line shows the model and how much memory the AI is using.
   - **AI on / off:** the next line shows whether the AI is on and how much memory it's using (e.g. *Turn AI off (640MB)* or *Turn AI on*). Turning it off stops the AI engine completely, so all that memory is free for games or other programs; turn it back on here, or press Enter in AI Chat. It uses the Task Manager's own AI switch when that's installed. If the AI isn't installed yet, install it from the Task Manager (F5).
@@ -272,6 +273,18 @@ Pair a Bluetooth mouse, keyboard, headphones or game controller with just the Pi
 - **Delete** forgets the device, **R** scans again, and **F4** or **Esc** closes it.
 - A Bluetooth keyboard that asks for a code shows it big on the screen; type it on the new keyboard, then Enter.
 - The remote's **Bluetooth** button shows the same list, with Pair / Connect / Disconnect / Forget buttons.
+
+## CPU fan (Pi 5, SunFounder Pironman 5)
+
+For the fan on the Pi 5's own 4-pin fan plug: the tower cooler in SunFounder's Pironman 5 cases, the Raspberry Pi Active Cooler and others. Open **Ctrl+Alt+A**, **Utilities**, **CPU fan**, or use the **CPU fan** card in the remote.
+
+**Not spinning?** The Pi leaves this fan off below 50°C, so a cool Pi with a still fan is normal. The line at the bottom says which it is. Press **Space** to test it.
+
+- **Left / Right:** the speed: **AUTO**, **LOW**, **MEDIUM**, **HIGH** or **FULL**. It's a minimum: if the Pi gets hot it still speeds up by itself. It works straight away and is remembered after a restart.
+- **Space:** full speed for 6 seconds, then back to normal. If it doesn't turn, the fan's plug (or the fan) is the problem, not a setting.
+- **E** (twice): start the fan at 40°C instead of 50°C, with SunFounder's suggested settings. This also makes the Pi load the fan driver when it hasn't found the fan. It's written to `config.txt` (a copy is kept as `config.txt.before-tidy-fan`) and needs a reboot. **E** twice again takes it out.
+
+The two RGB case fans are separate (GPIO6): use SunFounder's `pironman5` or Pironman Pilot for those.
 
 ## Pi keyboard shortcuts
 

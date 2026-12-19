@@ -597,6 +597,10 @@ class Apps:
         from soundcheck import SoundCheck
         return SoundCheck()
 
+    def _fan(self):
+        from fan import FanView
+        return FanView(self.h["fan"])
+
     def _wifi(self):
         from wifi import WifiView
         if not hasattr(self, "_wf"):
@@ -645,6 +649,7 @@ class Apps:
                 {"label": "Terminal", "kind": "action", "do": self.h["term"]},
                 {"label": "Bluetooth", "kind": "action", "do": self.h["bt"]},
                 {"label": "System monitor", "kind": "view", "make": SysMon},
+                {"label": "CPU fan", "kind": "view", "make": self._fan},
                 {"label": "Wi-Fi", "kind": "view", "make": self._wifi},
                 {"label": "Sound check", "kind": "view", "make": self._soundcheck},
                 {"label": "AI Chat", "kind": "view", "make": self._ai_chat},
