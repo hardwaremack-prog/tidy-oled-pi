@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.22"
+VERSION = "2.23"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -42,6 +42,7 @@ import btview as BTV                                  # Bluetooth on the screen 
 import apps as APPS_MOD                               # the apps menu (Ctrl+Alt+A): Games, Utilities, MP3, MIDI, Pictures
 import midi as MIDI                                   # the MIDI jukebox (songs dropped into the remote)
 import fan as FAN_MOD                                 # the Pi 5 CPU fan (Utilities, the remote)
+import pironman as CASE_MOD                           # the Pironman 5 case: its lights and rear fans
 import aichat as AI_MOD                               # the AI chat (Utilities): the local AI the Task Manager installs
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".config", "tidy-oled", "state.json")
 
@@ -1530,7 +1531,7 @@ def load_settings():
                day_dim_contrast=max(0, min(255, int(c["day_dim_contrast"] or 140))),
                night=c["night"].strip().lower(), night_start=c["night_start"].strip(), night_end=c["night_end"].strip(),
                pixel_shift=c.getboolean("pixel_shift"), shift_minutes=max(1.0, float(c["shift_minutes"] or 3)),
-               shuffle=False, viz_mode=0, fan_level=0)
+               shuffle=False, viz_mode=0, fan_level=0, case={})
     for k, v in load_state().get("settings", {}).items():   # what was changed in the remote wins
         if k in SET: SET[k] = v
 
@@ -1548,6 +1549,8 @@ def change_setting(k, v):
             v = str(v).strip()
         elif k in ("pixel_shift", "shuffle", "flip"): v = str(v).lower() in ("1", "true", "yes", "on")
         elif k == "fan_level": v = max(0, min(4, int(v)))
+        elif k == "case":                              # (only from the program itself: the remote sends text)
+            if not isinstance(v, dict): return False
         elif k == "viz_mode": v = max(0, min(20, int(v)))
         else: return False
     except ValueError:
@@ -1568,6 +1571,7 @@ KBD = {"on": False, "ok": None, "err": "", "last": 0}            # the Pi's own 
 JB = {"j": None}                                      # the MIDI jukebox
 MP3 = {"p": None}                                     # the MP3 player (the apps menu's MP3 folder)
 APPS = {"a": None}
+CASE = {"c": None}                                    # the Pironman 5 case's lights and rear fans
 FAN = {"f": None}                                     # the CPU fan (a Pi 5 with a fan on its fan plug)
 
 
@@ -1942,6 +1946,7 @@ def remote_state(local=True):
             "kbd_ago": int(time.time() - KBD["last"]) if KBD["last"] else None,
             "term": TERM["t"] is not None, "local": local, "mode": MODE["m"],
             "dim": CARE["dim"], "night": CARE["night"], "settings": SET, "fan": FAN["f"].status() if FAN["f"] and FAN["f"].pi5 else None,
+            "case": CASE["c"].status() if CASE["c"] and CASE["c"].pi5 else None,
             "bt": BT["b"].state() if BT["b"] else None,
             "audio": dict(MP3["p"].state(), vol=VOL["v"]) if MP3["p"] else None,
             "midi": JB["j"].state() if JB["j"] else None,
@@ -2114,6 +2119,13 @@ def remote_server():
                 elif do == "early": f.toggle_early()
                 elif do in ("0", "1", "2", "3", "4"): f.set(int(do))
                 else: return self.send(400, '{"error":"bad fan command"}')
+            elif c == "case":                         # the Pironman case: on / off, or one setting
+                f = CASE["c"]; k = (q.get("k") or [""])[0]; v = (q.get("v") or [""])[0]
+                if not f or not f.pi5: return self.send(409, '{"error":"no Pi 5"}')
+                if k == "on": f.switch(v == "1")
+                elif k == "fan_led": f.set(fan_led=v == "1")
+                elif k in ("color", "effect", "bright", "fans", "leds"): f.set(**{k: v.lstrip("#").lower()})
+                else: return self.send(400, '{"error":"bad case command"}')
             elif c == "kbd":
                 KBD["on"] = (q.get("on") or ["0"])[0] == "1"; save_kbd(KBD["on"])
             elif c == "key" and q.get("k"):
@@ -2256,6 +2268,7 @@ def main():
         threading.Thread(target=go, daemon=True).start()
 
     FAN["f"] = FAN_MOD.Fan(lambda: int(SET.get("fan_level", 0)), lambda n: change_setting("fan_level", n))
+    CASE["c"] = CASE_MOD.Case(lambda: SET.get("case"), lambda d: change_setting("case", d))
 
     def menu_reboot():                                # Apps > Utilities > Reboot the Pi (pressed twice)
         note("REBOOTING...", 30)
@@ -2266,7 +2279,7 @@ def main():
         note("CAN'T REBOOT: RUN INSTALL.SH AGAIN", 5)
     APPS["a"] = APPS_MOD.Apps({"term": hook("term", "1"), "bt": hook("bt", "1"), "stopwatch": hook("goto", P_SW),
                                "sleep": hook("sleep", True), "flip": flip_screen, "jukebox": lambda: JB["j"],
-                               "update": menu_update, "reboot": menu_reboot, "ai": AI_MOD.AI(), "fan": FAN["f"],
+                               "update": menu_update, "reboot": menu_reboot, "ai": AI_MOD.AI(), "fan": FAN["f"], "case": CASE["c"],
                                "viz": {"music": lambda c: music(c), "now": now_playing, "playing": is_playing,
                                        "shuffle": shuffle, "remember": lambda m: change_setting("viz_mode", m),
                                        "mode": lambda: SET.get("viz_mode", 0)},
@@ -2308,6 +2321,8 @@ def main():
         if (SV.run(["systemctl", "is-system-running"], 1) == "stopping") or sysst.stopping:
             going = sysst.check_going() or "poweroff"
         if TERM["t"]: TERM["t"].close()
+        try: CASE["c"].stop(dark=bool(going))
+        except Exception: pass
         if going and scr:
             try:
                 g.clear(); g.color = 1; SV.draw_goodbye(g, going); scr.show(bytes(g.to_ssd1306()))
@@ -2329,6 +2344,7 @@ def main():
     if JB["j"]:
         try: JB["j"].set_shuffle(bool(SET.get("shuffle")))
         except Exception: pass
+    if CASE["c"].pi5: threading.Thread(target=CASE["c"].loop, daemon=True).start()
     if FAN["f"].pi5: threading.Thread(target=FAN["f"].loop, daemon=True).start()
     SHIFTS = [(0, 0), (1, 0), (1, 1), (0, 1)]
 

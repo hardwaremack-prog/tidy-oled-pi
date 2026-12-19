@@ -1,0 +1,25 @@
+#!/bin/sh
+# Tidy OLED: SunFounder Pironman 5 case lights and rear fans.
+#   on    turn on SPI (the lights use it) and stop SunFounder's own service, which drives the same pins
+#   off   start SunFounder's service again, if it was this that stopped it
+DT=/proc/device-tree
+MARK=/var/lib/tidy-oled-case.sunfounder
+SVC=pironman5.service
+
+case "${1:-}" in
+  on)
+    tr -d '\0' < "$DT/compatible" 2>/dev/null | grep -q bcm2712 || { echo "this needs a Pi 5" >&2; exit 3; }
+    tr '\0' '\n' < "$DT/model" 2>/dev/null | grep -q 'Pi 500' && { echo "this needs a Pi 5" >&2; exit 3; }
+    [ -e /dev/spidev0.0 ] || raspi-config nonint do_spi 0 >/dev/null 2>&1 || { echo "could not turn on SPI" >&2; exit 4; }
+    if systemctl is-active --quiet "$SVC" || systemctl is-enabled --quiet "$SVC" 2>/dev/null; then
+      touch "$MARK"
+      systemctl disable --now "$SVC" >/dev/null 2>&1
+      systemctl is-active --quiet "$SVC" && { echo "pironman5 will not stop" >&2; exit 5; }
+    fi
+    i=0; while [ ! -e /dev/spidev0.0 ] && [ $i -lt 10 ]; do sleep 0.3; i=$((i + 1)); done
+    exit 0 ;;
+  off)
+    if [ -e "$MARK" ]; then rm -f "$MARK"; systemctl enable --now "$SVC" >/dev/null 2>&1; fi
+    exit 0 ;;
+  *) echo "usage: tidy-oled-case on | off" >&2; exit 2 ;;
+esac

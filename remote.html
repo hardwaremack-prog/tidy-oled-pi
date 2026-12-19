@@ -263,6 +263,26 @@
       <label style="color:var(--ink);display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="f-early"> start at 40&deg;C instead of 50&deg;C (needs a reboot)</label>
       <div class="hint" id="f-say"></div>
     </div>
+    <div class="card hide" id="c-case">
+      <label style="color:var(--ink);display:flex;gap:8px;align-items:center"><input type="checkbox" id="p-on"> <b>Pironman 5 case lights and rear fans</b></label>
+      <div class="hint" id="p-off">For SunFounder's Pironman 5 cases. Tidy OLED takes over from SunFounder's own app while this is on.</div>
+      <div id="p-box" class="hide">
+        <div class="row" style="align-items:center;margin-top:10px">
+          <span style="flex:none">Lights</span>
+          <input type="color" id="p-color" aria-label="Light color" style="flex:none;width:48px;height:36px;padding:2px">
+          <select id="p-effect" style="flex:1" aria-label="Light effect"><option value="steady">Steady</option><option value="breathe">Breathe</option><option value="rainbow">Rainbow</option><option value="off">Off</option></select>
+        </div>
+        <div id="p-sw" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
+        <label style="color:var(--ink);display:flex;gap:8px;align-items:center;margin-top:8px">Brightness <input type="range" id="p-bright" min="5" max="100" step="5" style="flex:1"></label>
+        <div class="row" style="align-items:center;margin-top:10px">
+          <span style="flex:none">Rear fans</span>
+          <select id="p-fans" style="flex:1" aria-label="Rear fan speed"><option value="auto">Automatic</option><option value="0">Off</option><option value="40">40%</option><option value="60">60%</option><option value="80">80%</option><option value="100">Full speed</option></select>
+        </div>
+        <label style="color:var(--ink);display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="p-fled"> fan lights (their color is fixed)</label>
+        <label style="color:var(--ink);display:flex;gap:8px;align-items:center;margin-top:8px">How many case lights <input type="number" id="p-leds" min="1" max="60" style="width:70px"></label>
+      </div>
+      <div class="hint" id="p-say"></div>
+    </div>
     <details class="card" id="c-set">
       <summary>Screen settings</summary>
       <div class="set">
@@ -375,6 +395,7 @@ async function pollState() {
     buildPages(st.pages);
     fillSettings(st.settings);
     fillFan(st.fan);
+    fillCase(st.case);
     const playing = !!st.game, term = !!st.term, bt = !!st.bt, sysmode = !!st.mode && !['ready', 'updated'].includes(st.mode);
     $('bezel').classList.toggle('gaming', playing);
     $('c-pages').classList.toggle('hide', playing || term || bt || sysmode);
@@ -740,6 +761,34 @@ function fillFan(F) {
 $('f-level').onchange = e => { fanDo(e.target.value); e.target.blur(); };
 $('f-test').onclick = () => fanDo('test');
 $('f-early').onchange = () => fanDo('early');
+
+// ---- the Pironman 5 case (only shown on a Pi 5)
+let caseHold = 0;                                      // just changed here: don't jump back while the Pi catches up
+function caseDo(k, v) { caseHold = Date.now() + 1200; fetch('/cmd?c=case&k=' + k + '&v=' + encodeURIComponent(v), { method: 'POST' }).catch(() => {}); }
+function fillCase(C) {
+  $('c-case').classList.toggle('hide', !C); if (!C) return;
+  $('p-on').checked = C.on; $('p-on').disabled = C.busy;
+  $('p-box').classList.toggle('hide', !C.on); $('p-off').classList.toggle('hide', C.on);
+  $('p-say').textContent = C.say === 'OFF' ? '' : (C.temp == null ? '' : C.temp + '\u00b0C \u00b7 ') + C.say;
+  if (!$('p-sw').children.length) for (const [n, h] of C.colors) {
+    const b = document.createElement('button'); b.title = n.toLowerCase(); b.setAttribute('aria-label', b.title);
+    b.style.cssText = 'flex:none;width:30px;height:30px;padding:0;border-radius:50%;background:#' + h;
+    b.onclick = () => { $('p-color').value = '#' + h; pickColor(h); }; $('p-sw').append(b);
+  }
+  if (Date.now() < caseHold) return;
+  for (const [i, v] of [['p-color', '#' + C.color], ['p-effect', C.effect], ['p-bright', C.bright], ['p-fans', C.fans], ['p-leds', C.leds]])
+    if (document.activeElement !== $(i)) $(i).value = v;
+  $('p-fled').checked = C.fan_led;
+}
+function pickColor(h) {
+  caseDo('color', h);
+  if (['off', 'rainbow'].includes($('p-effect').value)) { $('p-effect').value = 'steady'; caseDo('effect', 'steady'); }
+}
+$('p-on').onchange = e => caseDo('on', e.target.checked ? 1 : 0);
+$('p-color').onchange = e => { pickColor(e.target.value.slice(1)); e.target.blur(); };
+for (const [i, k] of [['p-effect', 'effect'], ['p-bright', 'bright'], ['p-fans', 'fans'], ['p-leds', 'leds']])
+  $(i).onchange = e => { caseDo(k, e.target.value); e.target.blur(); };
+$('p-fled').onchange = e => caseDo('fan_led', e.target.checked ? 1 : 0);
 
 // ---- screen settings
 function setv(k, v) { fetch('/cmd?c=set&k=' + k + '&v=' + encodeURIComponent(v), { method: 'POST' }).catch(() => {}); }

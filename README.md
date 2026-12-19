@@ -92,7 +92,7 @@ Go by the labels printed on your screen, not the order in the drawing: some scre
 **Ctrl+Alt+A** opens the **APPS** menu on the screen. So do the **Tidy OLED Apps** icon on the desktop and the remote's **Apps** button. It has five folders:
 
 - **Games:** all the games, with your best scores.
-- **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, **CPU fan**, **Wi-Fi**, **AI Chat**, AI on / off, Stopwatch, **Flip screen**, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
+- **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, **CPU fan**, **Case lights + fans**, **Wi-Fi**, **AI Chat**, AI on / off, Stopwatch, **Flip screen**, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
   - **System monitor:** CPU, temperature, RAM and disk as bars, a graph of the last 40 seconds of CPU, and a little face that smiles when the Pi is calm, puffs when it's busy and sweats when it's hot. The yellow strip shows network up / down, the CPU clock and how long it's been on. Esc goes back.
   - **CPU fan:** [speed, test and earlier start](#cpu-fan-pi-5-sunfounder-pironman-5) for the fan on a Pi 5's fan plug.
   - **Wi-Fi:** the networks around you, strongest first, with signal bars and a lock on the ones that need a password (the one you're on is at the top, with your address). **Up / Down** and **Enter** to join; if it needs a password and isn't saved yet, type it (**Tab** shows / hides it) and press **Enter**. Networks that also send on 5 GHz show **5G**, and the top line shows the band you're on. **5** keeps the network you've picked on 5 GHz (better with a Bluetooth speaker, which uses 2.4 GHz); if there's no 5 GHz signal it switches straight back. **A** lets it use either band again. **R** looks again, **Esc** goes back. It uses NetworkManager, like the desktop's Wi-Fi icon, and the password goes straight to it (it's never shown in a command line).
@@ -284,7 +284,19 @@ For the fan on the Pi 5's own 4-pin fan plug: the tower cooler in SunFounder's P
 - **Space:** full speed for 6 seconds, then back to normal. If it doesn't turn, the fan's plug (or the fan) is the problem, not a setting.
 - **E** (twice): start the fan at 40°C instead of 50°C, with SunFounder's suggested settings. This also makes the Pi load the fan driver when it hasn't found the fan. It's written to `config.txt` (a copy is kept as `config.txt.before-tidy-fan`) and needs a reboot. **E** twice again takes it out.
 
-The two RGB case fans are separate (GPIO6): use SunFounder's `pironman5` or Pironman Pilot for those.
+The two rear case fans are separate: see the next part.
+
+## Case lights and rear fans (SunFounder Pironman 5)
+
+The color of the case's lights and the speed of the two rear fans, for a Pi 5 in a Pironman 5 case. Open **Ctrl+Alt+A**, **Utilities**, **Case lights + fans** and press **Space** to turn it on, or tick **Pironman 5 case** in the remote. It's off until you do, because on a Pi without this case something else may be wired to those pins.
+
+- **Up / Down** picks a line, **Left / Right** changes it. Everything is remembered after a restart.
+- **Color:** 11 colors, or any color you like in the remote. **Effect:** steady, breathe, rainbow or off. **Brightness:** 5 to 100%.
+- **Rear fans:** automatic (off when cool, from 50°C up to full speed at 70°C), off, 40, 60, 80 or 100%. Both fans share one wire, so they always run at the same speed. At 75°C they go to full speed whatever you picked.
+- **Fan lights:** on or off (Pironman 5 MAX). Their color is fixed.
+- **Space** twice turns it all off and leaves the fans running.
+
+SunFounder's own `pironman5` service uses the same pins, so Tidy OLED stops it while this is on, and starts it again when you turn this off. If Pironman Pilot is running the rear fans, set them back to **On/off** there first. A Pironman 5 Pro Max has more lights: set **How many case lights** to 18 in the remote. If the lights stay dark the first time, reboot once.
 
 ## Pi keyboard shortcuts
 

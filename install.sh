@@ -23,6 +23,9 @@ $APT update -qq || true
 $APT install -y i2c-tools python3-smbus2 python3-gpiozero python3-evdev python3-pyte playerctl mpg123 mpv ffmpeg python3-mutagen python3-numpy pulseaudio-utils || \
   { $APT install -y i2c-tools python3-pip python3-gpiozero python3-evdev playerctl; pip3 install --break-system-packages smbus2 pyte mutagen; }
 
+# the Pironman 5 case's rear fans (a Pi 5 only; on its own, so the rest still installs)
+$APT install -y python3-lgpio || true
+
 # the MIDI jukebox in the remote: FluidSynth and a General MIDI sound font (on its own, so the rest still installs)
 $APT install -y fluidsynth fluid-soundfont-gm || echo "   (couldn't install FluidSynth - the music player needs it: sudo apt install fluidsynth fluid-soundfont-gm)"
 # (Debian's FluidSynth package can start its own always-on synth at every login: Tidy OLED starts it only for a song)
@@ -30,7 +33,7 @@ systemctl --global disable fluidsynth.service >/dev/null 2>&1 || true
 
 echo "== Copying to /opt/tidy-oled"
 mkdir -p /opt/tidy-oled
-cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/games2.py" "$SRC/gamekit.py" "$SRC/intro.py" "$SRC/apps.py" "$SRC/sysview.py" "$SRC/btview.py" "$SRC/midi.py" "$SRC/aichat.py" "$SRC/wifi.py" "$SRC/viz.py" "$SRC/soundcheck.py" "$SRC/fan.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" "$SRC/tidy-oled-apps.sh" "$SRC/tidy-oled-apps.svg" /opt/tidy-oled/
+cp "$SRC/tidy_oled.py" "$SRC/games.py" "$SRC/games2.py" "$SRC/gamekit.py" "$SRC/intro.py" "$SRC/apps.py" "$SRC/sysview.py" "$SRC/btview.py" "$SRC/midi.py" "$SRC/aichat.py" "$SRC/wifi.py" "$SRC/viz.py" "$SRC/soundcheck.py" "$SRC/fan.py" "$SRC/pironman.py" "$SRC/term-bashrc" "$SRC/oled_data.json" "$SRC/remote.html" "$SRC/tidy-oled.svg" "$SRC/tidy-oled-remote.sh" "$SRC/tidy-oled-apps.sh" "$SRC/tidy-oled-apps.svg" /opt/tidy-oled/
 chmod +x /opt/tidy-oled/tidy-oled-remote.sh /opt/tidy-oled/tidy-oled-apps.sh
 [ -f /etc/tidy-oled.ini ] || cp "$SRC/tidy-oled.ini" /etc/tidy-oled.ini
 sed -i 's/^contrast = 207$/contrast = 255/' /etc/tidy-oled.ini     # (the old default brightness: up to full)
@@ -40,7 +43,8 @@ usermod -aG i2c,gpio,video,input,systemd-journal,bluetooth,netdev "$RUN_USER" ||
 install -m 755 -o root -g root "$SRC/tidy-oled-update" /usr/local/sbin/tidy-oled-update
 install -m 755 -o root -g root "$SRC/tidy-oled-cpu" /usr/local/sbin/tidy-oled-cpu
 install -m 755 -o root -g root "$SRC/tidy-oled-fan" /usr/local/sbin/tidy-oled-fan
-# the only things Tidy OLED may do as root: run its own updater, reboot, switch the local AI on / off (Utilities), run the CPU fan, and hold the CPU at full speed while music plays
+install -m 755 -o root -g root "$SRC/tidy-oled-case" /usr/local/sbin/tidy-oled-case
+# the only things Tidy OLED may do as root: run its own updater, reboot, switch the local AI on / off (Utilities), run the CPU fan, switch to or from its own Pironman case control, and hold the CPU at full speed while music plays
 # Wi-Fi (Apps > Utilities > Wi-Fi): Tidy OLED runs outside the desktop session, so let it ask NetworkManager the
 # same things the desktop's Wi-Fi icon can (look for networks, join one). Only for this one user.
 mkdir -p /etc/polkit-1/rules.d
@@ -51,7 +55,7 @@ polkit.addRule(function(action, subject) {
     }
 });
 RULES
-echo "$RUN_USER ALL=(root) NOPASSWD: /usr/local/sbin/tidy-oled-update, /usr/local/sbin/tidy-oled-cpu, /usr/local/sbin/tidy-oled-fan, /usr/bin/systemctl reboot, /usr/bin/systemctl enable --now ollama, /usr/bin/systemctl disable --now ollama" > /tmp/tidy-oled.sudoers
+echo "$RUN_USER ALL=(root) NOPASSWD: /usr/local/sbin/tidy-oled-update, /usr/local/sbin/tidy-oled-cpu, /usr/local/sbin/tidy-oled-fan, /usr/local/sbin/tidy-oled-case, /usr/bin/systemctl reboot, /usr/bin/systemctl enable --now ollama, /usr/bin/systemctl disable --now ollama" > /tmp/tidy-oled.sudoers
 if visudo -cf /tmp/tidy-oled.sudoers >/dev/null; then
   install -m 440 -o root -g root /tmp/tidy-oled.sudoers /etc/sudoers.d/tidy-oled
 fi
@@ -67,7 +71,7 @@ Before=basic.target
 
 [Service]
 User=$RUN_USER
-SupplementaryGroups=i2c gpio video input systemd-journal bluetooth netdev
+SupplementaryGroups=i2c gpio video input systemd-journal bluetooth netdev$(getent group spi >/dev/null && echo " spi")
 Environment=XDG_RUNTIME_DIR=/run/user/$RUN_UID
 # the MIDI, MP3 and Opus players may run at real-time priority, so a busy moment doesn't make the music stutter
 LimitRTPRIO=60
