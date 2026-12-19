@@ -268,6 +268,8 @@
         <div class="wide"><select id="s-night"><option value="dim">dim</option><option value="off">off</option><option value="no">leave it</option></select></div>
         <label for="s-night_start">Night hours</label>
         <div class="wide"><input type="time" id="s-night_start"><span style="color:var(--mute)">to</span><input type="time" id="s-night_end"></div>
+        <label for="s-flip">Flip screen</label>
+        <div class="wide"><label style="color:var(--ink);display:flex;gap:8px;align-items:center"><input type="checkbox" id="s-flip"> turn the picture around if it's upside down (Ctrl+Alt+F)</label></div>
         <label for="s-pixel_shift">Pixel shift</label>
         <div class="wide"><label style="color:var(--ink);display:flex;gap:8px;align-items:center"><input type="checkbox" id="s-pixel_shift"> move the picture 1 pixel every few minutes</label></div>
       </div>
@@ -738,7 +740,7 @@ function fillSettings(S) {
   el.addEventListener('change', () => setv(k, el.value));
 });
 ['dim_minutes', 'sleep_minutes', 'night', 'night_start', 'night_end'].forEach(k => $('s-' + k).addEventListener('change', e => setv(k, e.target.value)));
-$('s-pixel_shift').addEventListener('change', e => setv('pixel_shift', e.target.checked ? 1 : 0));
+['pixel_shift', 'flip'].forEach(k => $('s-' + k).addEventListener('change', e => setv(k, e.target.checked ? 1 : 0)));
 // ---- the mouse (or a finger) on the screen mirror, while a game is on
 let mpend = null, mbusy = false;
 function mflush() {

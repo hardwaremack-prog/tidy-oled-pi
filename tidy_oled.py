@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.20"
+VERSION = "2.21"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -1098,7 +1098,7 @@ def draw_stocks(el):
 
 
 KEY_HELP = (("F KEYS", ["F9 NEXT PAGE", "F9x2 BACK", "F8 PAUSE", "F7 NEWS/STOCKS", "SH+F7 REVERSE", "F4 BLUETOOTH"]),
-            ("CTRL+ALT +", ["A APPS MENU", "G GAMES", "O TERMINAL", "M PLAY/PAUSE", "N NEXT SONG", "ESC CLOSES IT"]))
+            ("CTRL+ALT +", ["A APPS MENU", "G GAMES", "O TERMINAL", "M PLAY  N NEXT", "F FLIP SCREEN", "ESC CLOSES IT"]))
 
 
 def draw_keys_page():                                 # every key on one screen: the pages on the left, Ctrl+Alt on the right
@@ -1412,15 +1412,24 @@ class Screen:
         self.bus = SMBus(int(CFG["screen"]["bus"]))
         self.addr = int(CFG["screen"]["address"], 0)
         self.sh1106 = CFG["screen"]["driver"].lower() == "sh1106"
-        flip = CFG["screen"].getboolean("flip")
-        # turned the same way as TidyOS and The Shelf (the two-colour module's yellow strip at the bottom, pins on
-        # top); flip = yes turns the picture around
-        seg, com = (0xA1, 0xC8) if flip else (0xA0, 0xC0)
+        self.flip = flip_wanted()
+        seg, com = self.turned(self.flip)
         contrast = max(0, min(255, int(CFG["screen"]["contrast"])))
         self.cmds([0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0x8D, 0x14, 0x20, 0x02 if self.sh1106 else 0x00, seg, com,
                    0xDA, 0x12, 0x81, contrast, 0xD9, 0xF1, 0xDB, 0x40, 0xA4, 0xA6, 0x2E, 0xAF])
         self.big = True
         self.level = contrast
+
+    @staticmethod
+    def turned(flip):
+        """Turned the same way as TidyOS and The Shelf (the two-colour module's yellow strip at the bottom, pins on top);
+        flip turns the picture around, for a screen mounted the other way up."""
+        return (0xA1, 0xC8) if flip else (0xA0, 0xC0)
+
+    def set_flip(self, flip, buf):
+        """Turn the picture around now. The left-right half only counts for pixels sent afterwards, so send it again."""
+        self.cmds(self.turned(flip)); self.show(buf)
+        self.flip = flip                              # (only once it worked: otherwise it's tried again)
 
     def cmds(self, lst):
         self.bus.i2c_rdwr(self.msg.write(self.addr, [0x00] + list(lst)))
@@ -1501,9 +1510,20 @@ def hm(v):
         return None
 
 
+def flip_wanted():
+    """Upside down? What was picked last (remote, Ctrl+Alt+F, the Utilities menu), or flip in the settings file."""
+    if "flip" in SET: return SET["flip"]
+    return bool(load_state().get("settings", {}).get("flip", CFG["screen"].getboolean("flip")))
+
+
+def flip_screen():
+    change_setting("flip", "0" if flip_wanted() else "1")
+
+
 def load_settings():
     c = CFG["care"]
-    SET.update(contrast=max(0, min(255, int(CFG["screen"]["contrast"]))),
+    SET.update(flip=CFG["screen"].getboolean("flip"),
+               contrast=max(0, min(255, int(CFG["screen"]["contrast"]))),
                sleep_minutes=float(CFG["screen"]["sleep_minutes"] or 0),
                dim_minutes=float(c["dim_minutes"] or 0), dim_contrast=max(0, min(255, int(c["dim_contrast"] or 30))),
                day_dim_contrast=max(0, min(255, int(c["day_dim_contrast"] or 140))),
@@ -1525,7 +1545,7 @@ def change_setting(k, v):
         elif k in ("night_start", "night_end"):
             if hm(v) is None: return False
             v = str(v).strip()
-        elif k in ("pixel_shift", "shuffle"): v = str(v).lower() in ("1", "true", "yes", "on")
+        elif k in ("pixel_shift", "shuffle", "flip"): v = str(v).lower() in ("1", "true", "yes", "on")
         elif k == "viz_mode": v = max(0, min(20, int(v)))
         else: return False
     except ValueError:
@@ -1794,6 +1814,8 @@ def kbd_loop():
                         EV["term"] = "toggle"; continue
                     if ev.value == 1 and ctrl and alt and ev.code in (E.KEY_M, E.KEY_N):   # music: play/pause, next
                         music("toggle" if ev.code == E.KEY_M else "next"); continue
+                    if ev.value == 1 and ctrl and alt and ev.code == E.KEY_F:   # the screen's upside down: turn it
+                        EV["wake"] = True; flip_screen(); continue
                     if GAME["r"] is not None and ev.code in (E.KEY_F6, E.KEY_F7):  # music in a game: F6 play/pause, F7 next
                         if ev.value == 1: music("toggle" if ev.code == E.KEY_F6 else "next")
                         continue
@@ -2231,7 +2253,7 @@ def main():
             except Exception: pass
         note("CAN'T REBOOT: RUN INSTALL.SH AGAIN", 5)
     APPS["a"] = APPS_MOD.Apps({"term": hook("term", "1"), "bt": hook("bt", "1"), "stopwatch": hook("goto", P_SW),
-                               "sleep": hook("sleep", True), "jukebox": lambda: JB["j"],
+                               "sleep": hook("sleep", True), "flip": flip_screen, "jukebox": lambda: JB["j"],
                                "update": menu_update, "reboot": menu_reboot, "ai": AI_MOD.AI(),
                                "viz": {"music": lambda c: music(c), "now": now_playing, "playing": is_playing,
                                        "shuffle": shuffle, "remember": lambda m: change_setting("viz_mode", m),
@@ -2369,6 +2391,7 @@ def main():
                 lvl = (SET["dim_contrast"] if night else SET["day_dim_contrast"]) if dim else SET["contrast"]
                 if PREVIEW["level"] is not None and t < PREVIEW["until"]: lvl = PREVIEW["level"]
                 scr.set_level(lvl)
+                if scr.flip != SET["flip"]: scr.set_flip(SET["flip"], LIVE["frame"])
                 scr.shift = SHIFTS[int(time.time() // (SET["shift_minutes"] * 60)) % 4] if SET["pixel_shift"] and not busy else (0, 0)
             except OSError: pass
         # ---- booting, ready, shutting down: the system's own log on the screen

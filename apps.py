@@ -651,6 +651,7 @@ class Apps:
                 {"label": self._ai_label(), "kind": "action", "do": self._ai_switch},
                 {"label": "Stopwatch", "kind": "view", "make": lambda: StopwatchView(self.h["sw"])} if "sw" in self.h
                 else {"label": "Stopwatch", "kind": "action", "do": self.h["stopwatch"]},
+                {"label": "Flip screen", "kind": "action", "do": self.h["flip"]},
                 {"label": "Screen off (F8: on)", "kind": "action", "do": self.h["sleep"]},
                 {"label": "Check for updates", "kind": "action", "do": self.h["update"]},
                 {"label": self._reboot_label(), "kind": "action", "do": self._reboot},

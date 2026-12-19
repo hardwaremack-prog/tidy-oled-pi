@@ -92,12 +92,13 @@ Go by the labels printed on your screen, not the order in the drawing: some scre
 **Ctrl+Alt+A** opens the **APPS** menu on the screen. So do the **Tidy OLED Apps** icon on the desktop and the remote's **Apps** button. It has five folders:
 
 - **Games:** all the games, with your best scores.
-- **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, **Wi-Fi**, **AI Chat**, AI on / off, Stopwatch, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
+- **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, **Wi-Fi**, **AI Chat**, AI on / off, Stopwatch, **Flip screen**, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
   - **System monitor:** CPU, temperature, RAM and disk as bars, a graph of the last 40 seconds of CPU, and a little face that smiles when the Pi is calm, puffs when it's busy and sweats when it's hot. The yellow strip shows network up / down, the CPU clock and how long it's been on. Esc goes back.
   - **Wi-Fi:** the networks around you, strongest first, with signal bars and a lock on the ones that need a password (the one you're on is at the top, with your address). **Up / Down** and **Enter** to join; if it needs a password and isn't saved yet, type it (**Tab** shows / hides it) and press **Enter**. Networks that also send on 5 GHz show **5G**, and the top line shows the band you're on. **5** keeps the network you've picked on 5 GHz (better with a Bluetooth speaker, which uses 2.4 GHz); if there's no 5 GHz signal it switches straight back. **A** lets it use either band again. **R** looks again, **Esc** goes back. It uses NetworkManager, like the desktop's Wi-Fi icon, and the password goes straight to it (it's never shown in a command line).
   - **AI Chat:** a chat with the small AI that runs on the Pi itself: the same one as the **RPi Task Manager's F5 AI** (Ollama, and the model you picked there). Nothing you type leaves the Pi. Type your question and press **Enter**; the answer streams in, kept short to suit the little screen. **Up / Down** scroll, **Esc** stops an answer (or goes back), and typing **/new** starts a new chat. The top line shows the model and how much memory the AI is using.
   - **AI on / off:** the next line shows whether the AI is on and how much memory it's using (e.g. *Turn AI off (640MB)* or *Turn AI on*). Turning it off stops the AI engine completely, so all that memory is free for games or other programs; turn it back on here, or press Enter in AI Chat. It uses the Task Manager's own AI switch when that's installed. If the AI isn't installed yet, install it from the Task Manager (F5).
   - **Stopwatch:** run it from the keyboard. **Space** start / stop, **L** or **Enter** lap (the last two laps show in the yellow strip), **R** or **Backspace** reset, **Esc** back. It's the same stopwatch as the Stopwatch page and the remote, and it keeps running after Esc.
+  - **Flip screen:** turns the picture around if your screen is mounted upside down (the same as **Ctrl+Alt+F**).
   - **Screen off:** turns the OLED off until you want it back. It stays dark through typing and the mouse, and comes back on with **F8** or **F9** (Fn+8 / Fn+9 on the Pi 400; that press only wakes it), any Tidy OLED shortcut (Ctrl+Alt+A, G, O, F4), the remote's **Screen on** button, or the button if you fitted one.
   - **Check for updates:** looks on GitHub and, if there's a newer version, installs it (the same as the remote's button).
   - **Reboot the Pi:** press Space twice (it asks "Sure?" first) so a slip doesn't reboot it.
@@ -276,7 +277,7 @@ Pair a Bluetooth mouse, keyboard, headphones or game controller with just the Pi
 
 The **Keys** page (right after Status) shows all of these on one screen: the F keys on the left, the Ctrl+Alt ones on the right, and the game keys in the yellow strip. `skip = keys` leaves it out once you know them.
 
-These work straight after installing, from any window: **F4** Bluetooth, **F7** news / stocks, **F8** hold / pause, **F9** next page, **Ctrl+Alt+G** games, **Ctrl+Alt+O** terminal, **Ctrl+Alt+M** music play / pause, **Ctrl+Alt+N** next song. On the Pi 400 and 500 keyboards the F keys are on the number row, so hold **Fn** (F4 = Fn+4). While nothing is open, Tidy OLED only watches for these keys and other typing goes through untouched. While a game, the terminal or Bluetooth is open, the keyboard goes to it until you close it. To turn all of them off, use the **Pi keyboard** switch in the remote.
+These work straight after installing, from any window: **F4** Bluetooth, **F7** news / stocks, **F8** hold / pause, **F9** next page, **Ctrl+Alt+G** games, **Ctrl+Alt+O** terminal, **Ctrl+Alt+M** music play / pause, **Ctrl+Alt+N** next song, **Ctrl+Alt+F** flip the screen. On the Pi 400 and 500 keyboards the F keys are on the number row, so hold **Fn** (F4 = Fn+4). While nothing is open, Tidy OLED only watches for these keys and other typing goes through untouched. While a game, the terminal or Bluetooth is open, the keyboard goes to it until you close it. To turn all of them off, use the **Pi keyboard** switch in the remote.
 
 ## F7: news and stocks
 
@@ -307,6 +308,12 @@ Either one also wakes or brightens the screen. They're left alone while the OLED
 
 No button? `sudo systemctl kill -s USR1 tidy-oled` goes to the next page, and `-s USR2` holds or lets go.
 
+## Upside down? Flip it
+
+Press **Ctrl+Alt+F** to turn the picture around, and again to turn it back. **Flip screen** is also in the Apps menu (Ctrl+Alt+A, Utilities) and in the remote under **Screen settings**. It changes straight away and is remembered after a restart.
+
+On the yellow and blue screens the yellow strip is part of the glass, so when the screen is turned over the yellow is at the top, over the page titles, instead of at the bottom.
+
 ## Looking after the screen
 
 OLEDs wear where pixels stay lit, so Tidy OLED looks after its screen. Everything here can be changed in the remote under **Screen settings** (brightness, daytime dim and night level sliders, dim after, turn off after, night mode and hours, pixel shift). Changes work straight away and are kept. They can also be set under `[care]` in the settings file:
@@ -318,7 +325,7 @@ OLEDs wear where pixels stay lit, so Tidy OLED looks after its screen. Everythin
 
 ## Settings: `/etc/tidy-oled.ini`
 
-Screen address (0x3C / 0x3D), pages to leave out (`skip = news, world_time`), how busy the network must be to jump to its page, `driver = sh1106` for the 1.3" screens, `flip = yes` if it's upside down, brightness, sleep after X minutes, the button's pin, your own latitude/longitude for weather, and The Shelf's address. After a change, run `sudo systemctl restart tidy-oled`.
+Screen address (0x3C / 0x3D), pages to leave out (`skip = news, world_time`), how busy the network must be to jump to its page, `driver = sh1106` for the 1.3" screens, `flip = yes` if it's upside down (or just [flip it](#upside-down-flip-it)), brightness, sleep after X minutes, the button's pin, your own latitude/longitude for weather, and The Shelf's address. After a change, run `sudo systemctl restart tidy-oled`.
 
 ## Install by hand
 
