@@ -283,6 +283,21 @@
       </div>
       <div class="hint" id="p-say"></div>
     </div>
+    <details class="card" id="c-clock">
+      <summary>Clock</summary>
+      <div id="k-show" style="font-size:30px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;margin:6px 0 10px" aria-hidden="true"></div>
+      <div class="row">
+        <button id="k-12" style="flex:1">12 hour</button><button id="k-24" style="flex:1">24 hour</button>
+      </div>
+      <div style="display:grid;gap:9px;margin-top:12px">
+        <label id="k-ap" style="color:var(--ink);display:flex;gap:8px;align-items:center"><input type="checkbox" id="s-clock_ampm"> show AM / PM</label>
+        <label style="color:var(--ink);display:flex;gap:8px;align-items:center"><input type="checkbox" id="s-clock_blink"> flashing colon</label>
+        <label style="color:var(--ink);display:flex;gap:8px;align-items:center"><input type="checkbox" id="s-clock_seconds"> show seconds</label>
+        <label id="k-zero" style="color:var(--ink);display:flex;gap:8px;align-items:center"><input type="checkbox" id="s-clock_zero"> zero in front (02:05)</label>
+        <label style="color:var(--ink);display:flex;gap:8px;align-items:center"><input type="checkbox" id="s-clock_date"> show the date on the big clock</label>
+      </div>
+      <div class="hint">Changes every page that shows the time, straight away, and is kept.</div>
+    </details>
     <details class="card" id="c-set">
       <summary>Screen settings</summary>
       <div class="set">
@@ -794,6 +809,7 @@ $('p-fled').onchange = e => caseDo('fan_led', e.target.checked ? 1 : 0);
 function setv(k, v) { fetch('/cmd?c=set&k=' + k + '&v=' + encodeURIComponent(v), { method: 'POST' }).catch(() => {}); }
 function fillSettings(S) {
   if (!S) return;
+  if ('clock_24' in S) ck24 = !!S.clock_24;
   for (const k in S) {
     const el = $('s-' + k); if (!el || el === document.activeElement) continue;
     if (el.type === 'checkbox') el.checked = !!S[k];
@@ -812,6 +828,21 @@ function fillSettings(S) {
 });
 ['dim_minutes', 'sleep_minutes', 'night', 'night_start', 'night_end'].forEach(k => $('s-' + k).addEventListener('change', e => setv(k, e.target.value)));
 ['pixel_shift', 'flip'].forEach(k => $('s-' + k).addEventListener('change', e => setv(k, e.target.checked ? 1 : 0)));
+// ---- the clock
+const CK = ['clock_ampm', 'clock_blink', 'clock_seconds', 'clock_zero', 'clock_date']; let ck24 = false;
+function showClock() {
+  $('k-12').classList.toggle('on', !ck24); $('k-24').classList.toggle('on', ck24);
+  $('k-12').setAttribute('aria-pressed', !ck24); $('k-24').setAttribute('aria-pressed', ck24);
+  for (const k of ['ap', 'zero']) { const l = $('k-' + k); l.style.opacity = ck24 ? .45 : 1; l.querySelector('input').disabled = ck24; }
+  const d = new Date(), on = k => $('s-clock_' + k).checked, p = n => String(n).padStart(2, '0');
+  let h = ck24 ? p(d.getHours()) : String(d.getHours() % 12 || 12); if (!ck24 && on('zero')) h = p(h);
+  $('k-show').innerHTML = h + '<span style="opacity:' + (on('blink') && d.getMilliseconds() >= 600 ? 0 : 1) + '">:</span>' + p(d.getMinutes())
+    + (on('seconds') ? ':' + p(d.getSeconds()) : '') + (!ck24 && on('ampm') ? ' ' + (d.getHours() < 12 ? 'AM' : 'PM') : '');
+}
+CK.forEach(k => $('s-' + k).addEventListener('change', e => { setv(k, e.target.checked ? 1 : 0); e.target.blur(); showClock(); }));
+$('k-12').onclick = () => { ck24 = false; setv('clock_24', 0); showClock(); };
+$('k-24').onclick = () => { ck24 = true; setv('clock_24', 1); showClock(); };
+setInterval(() => { if ($('c-clock').open) showClock(); }, 200);
 // ---- the mouse (or a finger) on the screen mirror, while a game is on
 let mpend = null, mbusy = false;
 function mflush() {

@@ -25,7 +25,7 @@ try:
 except ImportError:                                   # (older Python)
     ZoneInfo = None
 
-VERSION = "2.24"
+VERSION = "2.25"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 128, 64
 
@@ -42,6 +42,7 @@ import btview as BTV                                  # Bluetooth on the screen 
 import apps as APPS_MOD                               # the apps menu (Ctrl+Alt+A): Games, Utilities, MP3, MIDI, Pictures
 import midi as MIDI                                   # the MIDI jukebox (songs dropped into the remote)
 import fan as FAN_MOD                                 # the Pi 5 CPU fan (Utilities, the remote)
+import clockset as CLOCK_MOD                           # 12 / 24 hours, AM / PM, a flashing colon
 import pironman as CASE_MOD                           # the Pironman 5 case: its lights and rear fans
 import aichat as AI_MOD                               # the AI chat (Utilities): the local AI the Task Manager installs
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".config", "tidy-oled", "state.json")
@@ -279,7 +280,7 @@ def header(t):
 
 
 def ampm(t):
-    return "%d:%02d %s" % (t.hour % 12 or 12, t.minute, "AM" if t.hour < 12 else "PM")
+    return CLOCK_MOD.short(t, SET)
 
 
 def now_local():
@@ -858,15 +859,14 @@ def draw_now(el):
         g.box(i * 8 + 1, 64 - bh, 6, bh)
 
 
+def colon_on():
+    return not SET.get("clock_blink", True) or ms() % 1000 < 600
+
+
 def draw_clock():
-    t = now_local()
-    h = t.hour % 12 or 12
-    b = ("%d:%02d" if ms() % 1000 < 600 else "%d %02d") % (h, t.minute)
-    g.set_font("logi32"); tw = g.width(b)
-    g.set_font("helvB08"); ap = "AM" if t.hour < 12 else "PM"; aw = g.width(ap); x = (128 - tw - aw - 3) // 2
-    g.set_font("logi32"); g.text(x, 38, b)
-    g.set_font("helvB08"); g.text(x + tw + 3, 38, ap); g.text(x + tw + 3, 22, ":%02d" % t.second)
-    g.centre(58, "%s, %s %d" % (wd(t), MON[t.month - 1], t.day))
+    t = now_local(); date = SET.get("clock_date", True)
+    CLOCK_MOD.draw_big(g, t, SET, colon_on(), 0 if date else 6)
+    if date: g.set_font("helvB08"); g.centre(58, "%s, %s %d" % (wd(t), MON[t.month - 1], t.day))
     g.moving = True
 
 
@@ -1127,7 +1127,7 @@ def draw_world():
         w = datetime.now(ZoneInfo(tz)) if ZoneInfo else datetime.utcnow()
         y = 20 + i * 11
         g.text(0, y, name)
-        g.text(74, y, "%d:%02d%s" % (w.hour % 12 or 12, w.minute, "a" if w.hour < 12 else "p"))
+        g.text(74, y, CLOCK_MOD.short(w, SET, True))
         if S.city_t:
             b = str(S.city_t[i]); x = 128 - 5 - g.width(b); g.text(x, y, b); g.deg(x + g.width(b) - 1, y - 8, 1)
     g.set_font("f6x10"); g.centre(63, "Here " + ampm(now_local()))
@@ -1531,7 +1531,7 @@ def load_settings():
                day_dim_contrast=max(0, min(255, int(c["day_dim_contrast"] or 140))),
                night=c["night"].strip().lower(), night_start=c["night_start"].strip(), night_end=c["night_end"].strip(),
                pixel_shift=c.getboolean("pixel_shift"), shift_minutes=max(1.0, float(c["shift_minutes"] or 3)),
-               shuffle=False, viz_mode=0, fan_level=0, case={})
+               shuffle=False, viz_mode=0, fan_level=0, case={}, **CLOCK_MOD.DEFAULTS)
     for k, v in load_state().get("settings", {}).items():   # what was changed in the remote wins
         if k in SET: SET[k] = v
 
@@ -1547,7 +1547,7 @@ def change_setting(k, v):
         elif k in ("night_start", "night_end"):
             if hm(v) is None: return False
             v = str(v).strip()
-        elif k in ("pixel_shift", "shuffle", "flip"): v = str(v).lower() in ("1", "true", "yes", "on")
+        elif k in ("pixel_shift", "shuffle", "flip") or k in CLOCK_MOD.DEFAULTS: v = str(v).lower() in ("1", "true", "yes", "on")
         elif k == "fan_level": v = max(0, min(4, int(v)))
         elif k == "case":                              # (only from the program itself: the remote sends text)
             if not isinstance(v, dict): return False
@@ -2279,7 +2279,7 @@ def main():
         note("CAN'T REBOOT: RUN INSTALL.SH AGAIN", 5)
     APPS["a"] = APPS_MOD.Apps({"term": hook("term", "1"), "bt": hook("bt", "1"), "stopwatch": hook("goto", P_SW),
                                "sleep": hook("sleep", True), "flip": flip_screen, "jukebox": lambda: JB["j"],
-                               "update": menu_update, "reboot": menu_reboot, "ai": AI_MOD.AI(), "fan": FAN["f"], "case": CASE["c"],
+                               "update": menu_update, "reboot": menu_reboot, "ai": AI_MOD.AI(), "fan": FAN["f"], "case": CASE["c"], "clock": (lambda: SET, change_setting, now_local, colon_on),
                                "viz": {"music": lambda c: music(c), "now": now_playing, "playing": is_playing,
                                        "shuffle": shuffle, "remember": lambda m: change_setting("viz_mode", m),
                                        "mode": lambda: SET.get("viz_mode", 0)},

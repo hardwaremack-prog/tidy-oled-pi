@@ -601,6 +601,10 @@ class Apps:
         from fan import FanView
         return FanView(self.h["fan"])
 
+    def _clock(self):
+        from clockset import ClockView
+        return ClockView(*self.h["clock"])
+
     def _case(self):
         from pironman import CaseView
         return CaseView(self.h["case"])
@@ -661,6 +665,7 @@ class Apps:
                 {"label": self._ai_label(), "kind": "action", "do": self._ai_switch},
                 {"label": "Stopwatch", "kind": "view", "make": lambda: StopwatchView(self.h["sw"])} if "sw" in self.h
                 else {"label": "Stopwatch", "kind": "action", "do": self.h["stopwatch"]},
+                {"label": "Clock settings", "kind": "view", "make": self._clock},
                 {"label": "Flip screen", "kind": "action", "do": self.h["flip"]},
                 {"label": "Screen off (F8: on)", "kind": "action", "do": self.h["sleep"]},
                 {"label": "Check for updates", "kind": "action", "do": self.h["update"]},

@@ -67,7 +67,7 @@ ai = FakeAI(); ai.msgs = [{"role": "user", "content": "What's a Pi 5?"},
                           {"role": "assistant", "content": "A tiny computer with a 2.4 GHz quad-core CPU, about as big as a credit card."}]
 sw = {"ms": lambda: 89800, "run": lambda: True, "toggle": lambda: None, "reset": lambda: None}
 hooks = dict.fromkeys(("term", "bt", "stopwatch", "sleep", "flip", "update", "reboot"), lambda: None)
-hooks.update(jukebox=lambda: Songs, ai=ai, sw=sw, fan=make_fan(level=1), case=make_case(),
+hooks.update(jukebox=lambda: Songs, ai=ai, sw=sw, fan=make_fan(level=1), case=make_case(), clock=(lambda: T.SET, lambda *a: None, T.now_local, lambda: True),
              viz={"shuffle": lambda *a: True, "music": None, "now": None, "playing": None, "remember": None, "mode": lambda: 0})
 run = games.Runner(games.Keys(), TMP + "/games.json", apps=apps.Apps(hooks, apps.Mp3Player(TMP + "/Music")))
 run.best = {"snake": 340, "blocks": 329, "bricks": 280, "missiles": 1275}

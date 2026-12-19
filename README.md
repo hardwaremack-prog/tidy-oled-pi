@@ -92,7 +92,7 @@ Go by the labels printed on your screen, not the order in the drawing: some scre
 **Ctrl+Alt+A** opens the **APPS** menu on the screen. So do the **Tidy OLED Apps** icon on the desktop and the remote's **Apps** button. It has seven folders:
 
 - **Games:** all the games, with your best scores.
-- **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, **CPU fan**, **Case lights + fans**, **Wi-Fi**, **Sound check**, **AI Chat**, AI on / off, Stopwatch, **Flip screen**, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
+- **Utilities:** Doodle, Terminal, Bluetooth, **System monitor**, **CPU fan**, **Case lights + fans**, **Wi-Fi**, **Sound check**, **Clock settings**, **AI Chat**, AI on / off, Stopwatch, **Flip screen**, Screen off, **Check for updates**, **Reboot the Pi**, and Back to the pages.
   - **System monitor:** CPU, temperature, RAM and disk as bars, a graph of the last 40 seconds of CPU, and a little face that smiles when the Pi is calm, puffs when it's busy and sweats when it's hot. The yellow strip shows network up / down, the CPU clock and how long it's been on. Esc goes back.
   - **CPU fan:** [speed, test and earlier start](#cpu-fan-pi-5-sunfounder-pironman-5) for the fan on a Pi 5's fan plug.
   - **Wi-Fi:** the networks around you, strongest first, with signal bars and a lock on the ones that need a password (the one you're on is at the top, with your address). **Up / Down** and **Enter** to join; if it needs a password and isn't saved yet, type it (**Tab** shows / hides it) and press **Enter**. Networks that also send on 5 GHz show **5G**, and the top line shows the band you're on. **5** keeps the network you've picked on 5 GHz (better with a Bluetooth speaker, which uses 2.4 GHz); if there's no 5 GHz signal it switches straight back. **A** lets it use either band again. **R** looks again, **Esc** goes back. It uses NetworkManager, like the desktop's Wi-Fi icon, and the password goes straight to it (it's never shown in a command line).
@@ -245,6 +245,7 @@ The installer puts two icons on the desktop and in the menu (Accessories / Syste
 - **Previous / Hold this page / Next** (or the arrow keys and Space)
 - **Jump to a page**: pick any of the 22 pages from the list. Pages with nothing to show yet are greyed out.
 - **Turn screen off / on**
+- **Clock**: 12 or 24 hours, AM / PM, a flashing or steady colon, seconds, a zero in front, the date
 - **Screen settings**: flip the screen, brightness, dim level, dim after, turn off after, night mode and hours, pixel shift
 - **Check for updates** at the bottom: shows what's new, and **Update now** downloads and installs the newest version from GitHub. Progress shows on the remote and on the OLED, and Tidy OLED restarts on the new version by itself. (The installer lets Tidy OLED run only its own updater as administrator, so this needs no password.)
 - **Stopwatch start / stop / reset** when you're on the stopwatch page, so you don't need a button for it
